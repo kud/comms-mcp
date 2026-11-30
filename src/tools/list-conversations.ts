@@ -33,12 +33,14 @@ const ArgsSchema = {
         .min(1)
         .max(100)
         .optional()
-        .describe('Conversations per page. Defaults to 20. Not used with participantIds.'),
+        .describe(
+            'Conversations per page. Defaults to 20. Not used with participantIds or searchText.',
+        ),
     cursor: z
         .string()
         .optional()
         .describe(
-            'Cursor for the next page, from the previous call. Not used with participantIds.',
+            'Cursor for the next page, from the previous call. Not used with participantIds or searchText.',
         ),
 }
 
@@ -61,12 +63,6 @@ type ListConversationsStructured = Record<string, unknown> & {
     totalConversations: number
     hasMore?: boolean
     cursor?: string
-}
-
-type ConversationSearch = {
-    searchText: string
-    limit: number
-    cursor: string | undefined
 }
 
 type ConversationPage = {
@@ -104,6 +100,13 @@ const SCAN_PAGE_SIZE = 500
 // A participant search reads every conversation. Past this many it throws
 // instead of answering from part of the workspace.
 const MAX_SCAN_CONVERSATIONS = 10_000
+
+// The most hits the search API returns in one request.
+const SEARCH_PAGE_SIZE = 100
+
+// A title search reads every page of hits. Past this many it throws instead of
+// answering from part of them.
+const MAX_SEARCH_HITS = 1_000
 
 const ListCursorSchema = z.object({
     olderThan: z.iso.datetime(),
@@ -164,24 +167,53 @@ async function resolveParticipantNames(
     return lookup
 }
 
+async function collectSearchHits(
+    client: CommsApi,
+    workspaceId: number,
+    searchText: string,
+): Promise<Set<string>> {
+    const conversationIds = new Set<string>()
+    let hits = 0
+    let cursor: string | undefined
+    // One request past the cap shows whether the hits go beyond it, and bounds
+    // the loop if the API keeps saying more follow.
+    for (let request = 0; request <= MAX_SEARCH_HITS / SEARCH_PAGE_SIZE; request++) {
+        const { items, hasMore, nextCursorMark } = await client.search.search({
+            type: 'conversations',
+            query: searchText,
+            workspaceId,
+            limit: SEARCH_PAGE_SIZE,
+            ...(cursor ? { cursor } : {}),
+        })
+        hits += items.length
+        if (hits > MAX_SEARCH_HITS) {
+            break
+        }
+        for (const hit of items) {
+            if (hit.type === 'conversation' && hit.conversationId) {
+                conversationIds.add(hit.conversationId)
+            }
+        }
+        if (!hasMore) {
+            return conversationIds
+        }
+        if (!nextCursorMark) {
+            throw new Error('The search said more results follow but sent no cursor for them.')
+        }
+        cursor = nextCursorMark
+    }
+    throw new Error(
+        `\`searchText\` "${searchText}" matched more than ${MAX_SEARCH_HITS} results, too many to return. Use more specific words.`,
+    )
+}
+
 async function searchConversations(
     client: CommsApi,
     workspaceId: number,
     includeArchived: boolean,
-    { searchText, limit, cursor }: ConversationSearch,
-): Promise<ConversationPage> {
-    const { items, hasMore, nextCursorMark } = await client.search.search({
-        type: 'conversations',
-        query: searchText,
-        workspaceId,
-        limit,
-        cursor,
-    })
-    const conversationIds = new Set(
-        items.flatMap((hit) =>
-            hit.type === 'conversation' && hit.conversationId ? [hit.conversationId] : [],
-        ),
-    )
+    searchText: string,
+): Promise<ConversationResults> {
+    const conversationIds = await collectSearchHits(client, workspaceId, searchText)
     const conversations = await limitedAll([...conversationIds], async (id) => {
         try {
             return await client.conversations.getConversation(id)
@@ -204,8 +236,6 @@ async function searchConversations(
             (conversation): conversation is Conversation =>
                 conversation !== null && (includeArchived || !conversation.archived),
         ),
-        hasMore,
-        cursor: nextCursorMark,
     }
 }
 
@@ -449,7 +479,7 @@ async function generateConversationsList(
 const listConversations = {
     name: ToolNames.LIST_CONVERSATIONS,
     description:
-        'List conversations (direct messages and group chats) in a workspace, most recently active first, paged with limit and cursor: follow hasMore. To find a conversation by who is in it, such as your direct message with someone, pass participantIds instead of paging. searchText finds group chats by title: it matches whole words in the titles of titled group chats only (not direct messages, untitled group chats or participant names), and its pages can have fewer results than limit. By default returns only active conversations; set includeArchived to true to also include archived ones. Returns conversation IDs, titles, participant user IDs (with names for the first few), archive status, last-active timestamps, snippets, and URLs.',
+        'List conversations (direct messages and group chats) in a workspace, most recently active first, paged with limit and cursor: follow hasMore. To find a conversation by who is in it, such as your direct message with someone, pass participantIds instead of paging. searchText returns every group chat whose title has those whole words, in one call (titled group chats only, not direct messages, untitled group chats or participant names). By default returns only active conversations; set includeArchived to true to also include archived ones. Returns conversation IDs, titles, participant user IDs (with names for the first few), archive status, last-active timestamps, snippets, and URLs.',
     parameters: ArgsSchema,
     outputSchema: ListConversationsOutputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
@@ -462,16 +492,18 @@ const listConversations = {
             limit,
             cursor,
         } = args
+        if (participantIds && searchText) {
+            throw new Error('Pass either `participantIds` or `searchText`, not both.')
+        }
+        const filter = participantIds ? 'participantIds' : searchText ? 'searchText' : undefined
+        if (filter && (limit !== undefined || cursor !== undefined)) {
+            throw new Error(
+                `\`limit\` and \`cursor\` do not apply with \`${filter}\`: it returns every match in one call.`,
+            )
+        }
+
         let results: ConversationResults
         if (participantIds) {
-            if (searchText) {
-                throw new Error('Pass either `participantIds` or `searchText`, not both.')
-            }
-            if (limit !== undefined || cursor !== undefined) {
-                throw new Error(
-                    '`limit` and `cursor` do not apply with `participantIds`: it returns every match in one call.',
-                )
-            }
             results = await findConversationsByParticipants(
                 client,
                 workspaceId,
@@ -479,13 +511,7 @@ const listConversations = {
                 participantIds,
             )
         } else if (searchText) {
-            results = toResults(
-                await searchConversations(client, workspaceId, includeArchived, {
-                    searchText,
-                    limit: limit ?? DEFAULT_LIMIT,
-                    cursor,
-                }),
-            )
+            results = await searchConversations(client, workspaceId, includeArchived, searchText)
         } else {
             results = toResults(
                 await listConversationsPage(
