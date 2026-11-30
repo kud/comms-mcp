@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { ChannelsClient, ThreadsClient } from '@todoist/comms-sdk'
 import { afterEach, vi } from 'vitest'
-import { getMcpServer } from './mcp-server.js'
+import { getMcpServer, instructions } from './mcp-server.js'
 import { createMockChannel, createMockThread, TEST_IDS } from './utils/test-helpers.js'
 
 const packageVersion = (
@@ -10,6 +10,23 @@ const packageVersion = (
         version: string
     }
 ).version
+
+describe('instructions', () => {
+    // Claude Code keeps only the first 4,096 characters of a server's instructions and drops the
+    // rest without saying so.
+    it('fit within the 4,096 characters Claude Code keeps', () => {
+        expect(instructions.length).toBeLessThanOrEqual(4096)
+    })
+
+    // A wrong mention reaches the wrong person, so the syntax comes before the tool guidance and
+    // survives any shorter limit.
+    it('give the mention syntax and its rules before the tool guidance', () => {
+        const lastRule = instructions.indexOf("3. Mentions render; they don't notify.")
+
+        expect(lastRule).toBeGreaterThan(-1)
+        expect(lastRule).toBeLessThan(instructions.indexOf('### Tools'))
+    })
+})
 
 describe('getMcpServer', () => {
     it('reports the package version to clients', async () => {

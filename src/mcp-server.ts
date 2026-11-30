@@ -4,60 +4,41 @@ import { registerTools } from './mcp-helpers.js'
 import { registeredTools } from './tool-registry.js'
 import { COMMS_MCP_VERSION, createCommsClient } from './usage-tracking.js'
 
-const instructions = `
+export const instructions = `
 ## Comms Communication Tools
 
-You have access to comprehensive Comms management tools for team communication and collaboration. Use these tools to help users manage threads, messages, channels, and team interactions effectively.
+Tools for a user's Comms workspaces: inbox, channels, threads, conversations (direct and group messages), groups and mentions.
 
-### Core Capabilities:
-- Create and manage conversations and threads
-- Send and update messages
-- Organize channels and workspaces
-- Handle team communication workflows
+### Writing content (threads, comments and messages)
 
-### Tool Usage Guidelines:
+Content is markdown. Mentions and references are markdown links with \`comms-\` URL schemes; anything else renders as literal text:
 
-- **fetch-inbox**: Use to fetch inbox threads for a workspace, along with unread conversations and counts. Supports archiveFilter values of active, archived, or all; use all when the user needs both open and done threads. Optionally set onlyUnread to focus on unread items.
-- **list-channels**: Use to discover channels in a workspace. Requires a workspace ID. Optionally set includeArchived to true to also list archived channels. Returns channel names, IDs, descriptions, visibility, archive status, and URLs.
-- **list-conversations**: Use to discover conversations (direct messages and group chats) in a workspace. Requires a workspace ID. Without searchText, returns the first page of conversations. Set searchText to find a group chat by title: it matches whole words in the titles of titled group chats only, so direct messages, untitled group chats, and participant names do not match. Its results are paged with limit and cursor, and a page can have fewer results than limit, so follow hasMore. Optionally set includeArchived to true to also list archived conversations. Returns conversation IDs, titles, a partial list of participant user IDs and names, archive status, last-active timestamps, snippets, and URLs.
-- **get-groups**: Use to discover group IDs in a workspace before notifying groups from tools that support group notifications. Requires a workspace ID. Optionally filter by group IDs or search text. Returns group IDs, names, and member counts (descriptions are never returned). Set includeMembers to true to also get each member's user ID, name, and email — use that to answer "who is in this group?" or to expand a group into individual recipients; leave it off when you only need IDs, since member lists make the response much longer.
-- **create-channel**: Use to create a channel in a workspace. Pass workspaceId, name, and optional description or public; omitting public creates a private channel. Pass numeric userIds to add initial members.
-- **update-channel**: Use to rename a channel or update its description/visibility. Pass channelId and at least one of name, description, or public. Pass description: null to clear the description.
-- **create-thread**: Use to create a new channel thread. Optionally pass recipients for user IDs and groups for group IDs; call get-users or get-groups first when resolving names. To notify everyone in the channel, pass notifyAudience: "channel" (tags the thread with "Everyone in channel") instead of listing every member as recipients; "thread" has no effect at thread creation. Pass displayInInbox: true to unarchive the thread after creation so it appears in the author's own Inbox (defaults to false).
-- **create-conversation**: Use to start a direct or group conversation with one or more users and post an initial message. Pass workspaceId, recipients (user IDs, excluding yourself), and content; call get-users first when resolving names. Reuses an existing conversation when one already exists for the same set of users rather than creating a duplicate.
-- **reply**: Use to reply to a thread or conversation. Thread replies notify everyone who has interacted with the thread by default. Optionally pass recipients for user IDs or groups for group IDs to override that default, and/or notifyAudience ("channel" | "thread") to add a broader audience on top of recipients/groups. Pass threadAction ("close" | "reopen") to close the thread for everyone, or reopen it, with the reply; closing is not mark-done, which only archives it in your own inbox. Passing groups, notifyAudience or threadAction to a conversation reply is rejected.
-- **mark-read**: Use to clear unread markers on threads and/or conversations while leaving them in the inbox. Pass workspaceId plus threadIds and/or conversationIds, or all: true to mark everything unread in the workspace. Items that are not currently unread are skipped and reported as alreadyRead. Use mark-done instead when the user wants items archived (done) rather than just read.
-- **get-mentions**: Use to fetch threads, comments, and messages that mention the current user. Prefer this over search-content when no keyword query is needed (search-content requires a non-empty query). Supports filtering by channel, author, and date range, and exposes a cursor for pagination.
-- **update-object**: Use to edit something you previously sent. Pass targetType ("thread", "comment", or "message"), targetId, and the new content. For threads you may also pass title (and may pass title without content), plus silent: true to rename without the "changed the title" comment. title and silent are only valid for threads.
-- **delete-object**: Use to permanently delete a thread, comment, or conversation message. Pass targetType ("thread", "comment", or "message") and targetId. Deletion is irreversible — confirm with the user before invoking. Deleting a thread also removes all of its comments. Only the object's creator or a workspace admin can delete; the Comms API will reject the call otherwise.
-- **update-user-info**: A status given replaces the whole status, so call user-info first when the user only wants to change part of it. Pass status: null to remove it.
-
-### Writing Content (threads, comments, and messages):
-
-Content is markdown. Mentions and references are markdown links using \`comms-\` URL schemes — anything else renders as literal text:
-
-- User mention: \`[Afzal](comms-mention://29367677)\` — the ID must be numeric
+- User mention: \`[Afzal](comms-mention://29367677)\` (the ID must be numeric)
 - Group mention: \`[Design](comms-group-mention://<groupId>)\`
 - Channel reference: \`[#general](comms-channel://<channelId>)\`
 - Thread reference: \`[Q3 planning](comms-thread://<threadId>)\`
 
 Rules:
 
-1. Never write \`@Name\`, \`[[Name|id]]\`, or any other mention format. Only the link syntax above is parsed; everything else is posted as plain text.
-2. Never put \`@\` inside the label — the client adds it when rendering. \`[Afzal](comms-mention://29367677)\` renders as \`@Afzal\`.
-3. The label is a display fallback only. The client resolves the current name from the ID, so the ID must be correct; a wrong ID mentions the wrong person no matter what the label says.
-4. Resolve IDs with get-users, get-groups, or list-channels before writing content. Never guess an ID.
-5. Mentions control rendering, not delivery, and notification support varies by tool. create-thread and thread replies take \`recipients\`, \`groups\`, and \`notifyAudience\` — pass a mentioned user's numeric ID (or group ID) there to actually notify them. Conversation messages (create-conversation, conversation replies) notify all participants automatically and take no notification parameters — a mentioned person must be a participant to be notified. update-object has no notification parameters; adding a mention while editing does not notify anyone.
+1. Never write \`@Name\`, \`[[Name|id]]\` or any other mention format, and never put \`@\` in the label: the client adds it, so \`[Afzal](comms-mention://29367677)\` renders as \`@Afzal\`.
+2. The label is only a fallback: the client shows the ID's current name, so a wrong ID mentions the wrong person. Resolve IDs with get-users, get-groups or list-channels; never guess one.
+3. Mentions render; they don't notify. create-thread and thread replies notify through \`recipients\`, \`groups\` and \`notifyAudience\`, so pass a mentioned user's ID (or group ID) there. Conversation messages (create-conversation, conversation replies) notify every participant and take no notification parameters, so a mentioned person must be a participant. update-object notifies no one, even when an edit adds a mention.
 
-### Best Practices:
+### Tools
 
-1. **Communication**: Write clear, professional messages. Consider context and audience.
-
-2. **Organization**: Use appropriate channels and threads for different topics.
-
-3. **Collaboration**: Respect team communication patterns and workflows.
-
-Always provide clear context and maintain professional communication standards.
+- **fetch-inbox**: archiveFilter all covers both open and done threads; onlyUnread keeps unread items.
+- **list-channels** and **list-conversations** take includeArchived to add archived ones. They and **get-groups** need a workspace ID.
+- **list-conversations**: searchText matches whole words in titled group chats' titles only, never direct messages, untitled chats or participant names. Pages can be short, so follow hasMore.
+- **get-groups**: includeMembers adds each member's ID, name and email, to say who is in a group or expand it into recipients; leave it off when you only need IDs, as it makes the response much longer.
+- **create-channel** is private unless public is set; userIds adds members. **update-channel** needs one of name, description or public; description: null clears it.
+- **create-thread**: to notify everyone in the channel, pass notifyAudience: "channel" instead of listing every member; "thread" does nothing when creating. displayInInbox: true keeps the thread in the author's own Inbox.
+- **create-conversation**: recipients exclude yourself. It reuses an existing conversation with the same people rather than duplicating it.
+- **reply**: a thread reply notifies everyone who has taken part, unless recipients or groups override it; notifyAudience ("channel" | "thread") adds an audience on top. threadAction "close" or "reopen" closes the thread for everyone, or reopens it; closing is not mark-done (that only archives it in your inbox). A conversation reply rejects groups, notifyAudience and threadAction.
+- **mark-read** clears unread markers but keeps items in the inbox (all: true for the whole workspace); use mark-done to archive them.
+- **get-mentions**: prefer it to search-content when there is no keyword, since search-content needs a query.
+- **update-object** edits what you sent. title and silent (rename without the "changed the title" comment) apply to threads only.
+- **delete-object** is irreversible, so confirm with the user first. Deleting a thread removes its comments; only the creator or a workspace admin can delete.
+- **update-user-info**: a status replaces the whole status, so read user-info first to change part of it; status: null removes it.
 `
 
 /**

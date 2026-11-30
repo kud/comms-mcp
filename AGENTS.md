@@ -45,7 +45,7 @@ When adding a new tool, it must be registered in **all** of these locations:
 
 1. `src/utils/tool-names.ts` — add tool name constant
 2. `src/tools/<tool-name>.ts` — create tool definition
-3. `src/tool-registry.ts` — add it to `registeredTools`, which `src/mcp-server.ts` registers; add to the LLM `instructions` string in `src/mcp-server.ts` only when it needs cross-tool guidance
+3. `src/tool-registry.ts` — add it to `registeredTools`, which `src/mcp-server.ts` registers; add to the LLM `instructions` string in `src/mcp-server.ts` only when it needs cross-tool guidance, keeping the whole block within the 4,096 characters Claude Code keeps (`src/mcp-server.test.ts` checks it)
 4. `src/index.ts` — import and add to both the `tools` object and the named exports
 5. `scripts/run-tool.ts` — import and add to the `tools` record
 6. `src/tools/tool-annotations.test.ts` — add annotation expectation entry

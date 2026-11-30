@@ -8,7 +8,9 @@ import { getMcpServer } from './mcp-server.js'
  * over time, and a rise needs justifying in the PR that causes it. Override it with
  * `MCP_TOKEN_BUDGET=NNNN` to experiment without editing the source; `npm run verify` ignores it.
  */
-const DEFAULT_TOKEN_BUDGET = 14_458
+// Fitting the instructions in Claude Code's 4,096-character cap took 749 tokens off: the fixed
+// cost is 13,708, with the ratchet one token above it.
+const DEFAULT_TOKEN_BUDGET = 13_709
 
 describeTokenFootprint({
     createServer: () => getMcpServer({ token: 'test-token' }),
