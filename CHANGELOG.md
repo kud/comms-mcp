@@ -1,3 +1,9 @@
+## [12.1.0](https://github.com/todoist/comms-mcp/compare/v12.0.0...v12.1.0) (2026-11-30)
+
+### Features
+
+* **create-conversation:** message yourself with no recipients ([#117](https://github.com/todoist/comms-mcp/issues/117)) ([d194c8e](https://github.com/todoist/comms-mcp/commit/d194c8e7120d09f2e86b751311d251c8c9a311d3))
+
 ## [12.0.0](https://github.com/todoist/comms-mcp/compare/v11.6.2...v12.0.0) (2026-11-30)
 
 ### ⚠ BREAKING CHANGES
