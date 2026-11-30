@@ -1,5 +1,6 @@
 import type { CommsApi } from '@todoist/comms-sdk'
 import { vi } from 'vitest'
+import { z } from 'zod'
 import {
     createMockConversation,
     createMockConversationMessage,
@@ -106,6 +107,46 @@ describe(`${CREATE_CONVERSATION} tool`, () => {
                 TEST_IDS.USER_3,
             ])
             expect(structuredContent.recipients).toEqual([TEST_IDS.USER_2, TEST_IDS.USER_3])
+        })
+
+        it('should accept no recipients, to message yourself', () => {
+            const schema = z.object(createConversation.parameters)
+
+            expect(
+                schema.safeParse({
+                    workspaceId: TEST_IDS.WORKSPACE_1,
+                    recipients: [],
+                    content: 'Note to self',
+                }).success,
+            ).toBe(true)
+        })
+
+        it('should post to your own conversation when there are no recipients', async () => {
+            const selfConversation = createMockConversation({ userIds: [TEST_IDS.USER_1] })
+            mockCommsApi.conversations.getOrCreateConversation.mockResolvedValue(selfConversation)
+            mockCommsApi.conversationMessages.createMessage.mockResolvedValue(
+                createMockConversationMessage({ content: 'Note to self' }),
+            )
+
+            const result = await createConversation.execute(
+                { workspaceId: TEST_IDS.WORKSPACE_1, recipients: [], content: 'Note to self' },
+                mockCommsApi,
+            )
+
+            expect(mockCommsApi.conversations.getOrCreateConversation).toHaveBeenCalledWith({
+                workspaceId: TEST_IDS.WORKSPACE_1,
+                userIds: [],
+            })
+            expect(mockCommsApi.conversationMessages.createMessage).toHaveBeenCalledWith({
+                conversationId: selfConversation.id,
+                content: 'Note to self',
+            })
+            expect(extractStructuredContent(result)).toEqual(
+                expect.objectContaining({
+                    recipients: [],
+                    participants: [TEST_IDS.USER_1],
+                }),
+            )
         })
 
         it('should fall back to a generated URL when the SDK omits one', async () => {

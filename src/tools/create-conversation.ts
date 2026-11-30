@@ -12,9 +12,8 @@ const ArgsSchema = {
     workspaceId: z.number().describe('The ID of the workspace the conversation belongs to.'),
     recipients: z
         .array(z.number())
-        .min(1)
         .describe(
-            'User IDs to include in the direct or group conversation (excluding yourself, who is added automatically). Use get-users to resolve names to IDs.',
+            'User IDs to include in the direct or group conversation (you are added automatically; empty to message yourself). Use get-users to resolve names to IDs.',
         ),
     content: z
         .string()
@@ -27,15 +26,16 @@ const ArgsSchema = {
 const createConversation = {
     name: ToolNames.CREATE_CONVERSATION,
     description:
-        'Start a direct or group conversation with one or more users and post an initial message. Reuses the existing conversation if one already exists for the same set of users.',
+        'Post a message to a direct conversation (reused if one exists), yourself (empty recipients), or a new group: two or more recipients always start a new one.',
     parameters: ArgsSchema,
     outputSchema: CreateConversationOutputSchema.shape,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     async execute(args, client) {
         const { workspaceId, recipients, content } = args
 
-        // The backend dedupes on the participant set, so this returns the existing
-        // conversation for these users rather than creating a duplicate.
+        // The backend adds you to the participants and returns the existing
+        // conversation for you alone or you and one other person. With more
+        // participants it creates a new conversation on every call.
         const conversation = await client.conversations.getOrCreateConversation({
             workspaceId,
             userIds: recipients,

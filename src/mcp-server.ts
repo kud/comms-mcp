@@ -32,7 +32,7 @@ Rules:
 - **get-groups**: includeMembers adds each member's ID, name and email, to say who is in a group or expand it into recipients; leave it off when you only need IDs, as it makes the response much longer.
 - **create-channel** is private unless public is set; userIds adds members. **update-channel** needs one of name, description or public; description: null clears it.
 - **create-thread**: to notify everyone in the channel, pass notifyAudience: "channel" instead of listing every member; "thread" does nothing when creating. displayInInbox: true keeps the thread in the author's own Inbox.
-- **create-conversation**: recipients exclude yourself. It reuses an existing conversation with the same people rather than duplicating it.
+- **create-conversation**: two or more recipients always start a new group; reply in an existing one, found with list-conversations participantIds.
 - **reply**: a thread reply notifies everyone who has taken part, unless recipients or groups override it; notifyAudience ("channel" | "thread") adds an audience on top. threadAction "close" or "reopen" closes the thread for everyone, or reopens it; closing is not mark-done (that only archives it in your inbox). A conversation reply rejects groups, notifyAudience and threadAction.
 - **mark-read** clears unread markers but keeps items in the inbox (all: true for the whole workspace); use mark-done to archive them.
 - **get-mentions**: prefer it to search-content when there is no keyword, since search-content needs a query.
