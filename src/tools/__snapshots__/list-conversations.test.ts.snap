@@ -1,0 +1,28 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`list-conversations tool > participantIds > should return every conversation with exactly these participants plus you 1`] = `
+"# Conversations
+
+Found 2 conversations in workspace 11111:
+
+## [Alice and Bob](https://comms.todoist.com/11111/msg/conv-id-1/)
+**ID:** conv-alice-bob
+**Archived:** No
+**Last Active:** 2024-01-01T00:00:00.000Z
+**Participants:** Bob, Me, Alice
+
+## [Conversation conv-alice-bob-2](https://comms.todoist.com/11111/msg/conv-id-1/)
+**ID:** conv-alice-bob-2
+**Archived:** No
+**Last Active:** 2024-01-01T00:00:00.000Z
+**Participants:** Alice, Bob, Me
+"
+`;
+
+exports[`list-conversations tool > participantIds > should suggest includeArchived when no active conversation matches 1`] = `
+"# Conversations
+
+No conversations found.
+
+No active conversation has exactly these participants. Set includeArchived to true to also search archived conversations."
+`;

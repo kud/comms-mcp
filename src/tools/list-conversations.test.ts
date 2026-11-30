@@ -2,6 +2,7 @@ import { type CommsApi, CommsRequestError, type SearchResult } from '@todoist/co
 import { vi } from 'vitest'
 import {
     createMockConversation,
+    createMockUser,
     extractStructuredContent,
     extractTextContent,
     TEST_ERRORS,
@@ -19,6 +20,9 @@ const mockCommsApi = vi.mocked(
         },
         search: {
             search: vi.fn(),
+        },
+        users: {
+            getSessionUser: vi.fn(),
         },
         workspaceUsers: {
             getUsersByIds: vi.fn(),
@@ -87,6 +91,8 @@ describe(`${LIST_CONVERSATIONS} tool`, () => {
 
             expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledWith({
                 workspaceId: TEST_IDS.WORKSPACE_1,
+                archived: false,
+                limit: 21,
             })
 
             const textContent = extractTextContent(result)
@@ -102,6 +108,7 @@ describe(`${LIST_CONVERSATIONS} tool`, () => {
                 type: 'list_conversations',
                 workspaceId: TEST_IDS.WORKSPACE_1,
                 totalConversations: 2,
+                hasMore: false,
                 conversations: expect.arrayContaining([
                     expect.objectContaining({
                         id: TEST_IDS.CONVERSATION_1,
@@ -137,6 +144,7 @@ describe(`${LIST_CONVERSATIONS} tool`, () => {
                 workspaceId: TEST_IDS.WORKSPACE_1,
                 conversations: [],
                 totalConversations: 0,
+                hasMore: false,
             })
         })
 
@@ -368,7 +376,7 @@ describe(`${LIST_CONVERSATIONS} tool`, () => {
             )
 
             const result = await listConversations.execute(
-                { workspaceId: TEST_IDS.WORKSPACE_1 },
+                { workspaceId: TEST_IDS.WORKSPACE_1, limit: 25 },
                 mockCommsApi,
             )
 
@@ -381,7 +389,7 @@ describe(`${LIST_CONVERSATIONS} tool`, () => {
     })
 
     describe('includeArchived', () => {
-        it('should only fetch active conversations by default', async () => {
+        it('should ask the API for active conversations only by default', async () => {
             mockCommsApi.conversations.getConversations.mockResolvedValue([
                 createMockConversation(),
             ])
@@ -391,13 +399,16 @@ describe(`${LIST_CONVERSATIONS} tool`, () => {
 
             await listConversations.execute({ workspaceId: TEST_IDS.WORKSPACE_1 }, mockCommsApi)
 
+            // Omitting `archived` makes the API return archived conversations too.
             expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledTimes(1)
             expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledWith({
                 workspaceId: TEST_IDS.WORKSPACE_1,
+                archived: false,
+                limit: 21,
             })
         })
 
-        it('should fetch active and archived conversations in parallel when includeArchived is true', async () => {
+        it('should fetch active and archived conversations in one request when includeArchived is true', async () => {
             const activeConversation = createMockConversation({
                 id: TEST_IDS.CONVERSATION_1,
                 title: 'Active Chat',
@@ -408,12 +419,10 @@ describe(`${LIST_CONVERSATIONS} tool`, () => {
                 archived: true,
             })
 
-            mockCommsApi.conversations.getConversations.mockImplementation(async (args) => {
-                if ('archived' in args && args.archived === true) {
-                    return [archivedConversation]
-                }
-                return [activeConversation]
-            })
+            mockCommsApi.conversations.getConversations.mockResolvedValue([
+                activeConversation,
+                archivedConversation,
+            ])
             mockCommsApi.workspaceUsers.getUsersByIds.mockImplementation(
                 usersByIds([{ id: TEST_IDS.USER_1, fullName: 'Alice' }]),
             )
@@ -423,23 +432,391 @@ describe(`${LIST_CONVERSATIONS} tool`, () => {
                 mockCommsApi,
             )
 
-            expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledTimes(2)
+            expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledTimes(1)
             expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledWith({
                 workspaceId: TEST_IDS.WORKSPACE_1,
-            })
-            expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledWith({
-                workspaceId: TEST_IDS.WORKSPACE_1,
-                archived: true,
+                limit: 21,
             })
 
             const structuredContent = extractStructuredContent(result)
             expect(structuredContent.totalConversations).toBe(2)
-            expect(structuredContent.conversations).toEqual(
-                expect.arrayContaining([
-                    expect.objectContaining({ title: 'Active Chat', archived: false }),
-                    expect.objectContaining({ title: 'Archived Chat', archived: true }),
+            expect(structuredContent.conversations).toEqual([
+                expect.objectContaining({ title: 'Active Chat', archived: false }),
+                expect.objectContaining({ title: 'Archived Chat', archived: true }),
+            ])
+        })
+    })
+
+    describe('paging', () => {
+        // Ordered newest first, as the API returns them.
+        const pageRows = [
+            createMockConversation({
+                id: '01900000-0000-7000-8000-000000000003',
+                lastActive: new Date('2024-03-03T10:00:00Z'),
+            }),
+            createMockConversation({
+                id: '01900000-0000-7000-8000-000000000002',
+                lastActive: new Date('2024-03-02T10:00:00Z'),
+            }),
+            createMockConversation({
+                id: '01900000-0000-7000-8000-000000000001',
+                lastActive: new Date('2024-03-01T10:00:00Z'),
+            }),
+        ]
+
+        beforeEach(() => {
+            mockCommsApi.workspaceUsers.getUsersByIds.mockImplementation(
+                usersByIds([{ id: TEST_IDS.USER_1, fullName: 'Alice' }]),
+            )
+        })
+
+        it('should ask for one more row than limit', async () => {
+            mockCommsApi.conversations.getConversations.mockResolvedValue([])
+
+            await listConversations.execute(
+                { workspaceId: TEST_IDS.WORKSPACE_1, limit: 2 },
+                mockCommsApi,
+            )
+
+            expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledWith({
+                workspaceId: TEST_IDS.WORKSPACE_1,
+                archived: false,
+                limit: 3,
+            })
+        })
+
+        it('should return limit rows and a cursor when the API has more', async () => {
+            mockCommsApi.conversations.getConversations.mockResolvedValue(pageRows)
+
+            const result = await listConversations.execute(
+                { workspaceId: TEST_IDS.WORKSPACE_1, limit: 2 },
+                mockCommsApi,
+            )
+
+            const structuredContent = extractStructuredContent(result)
+            expect(structuredContent.conversations.map((c) => c.id)).toEqual([
+                '01900000-0000-7000-8000-000000000003',
+                '01900000-0000-7000-8000-000000000002',
+            ])
+            expect(structuredContent.totalConversations).toBe(2)
+            expect(structuredContent.hasMore).toBe(true)
+            expect(structuredContent.cursor).toEqual(expect.any(String))
+            expect(extractTextContent(result)).toContain(
+                'More results available. Use the cursor to fetch the next page.',
+            )
+        })
+
+        it('should report no more pages when the API returns limit rows or fewer', async () => {
+            mockCommsApi.conversations.getConversations.mockResolvedValue(pageRows.slice(0, 2))
+
+            const result = await listConversations.execute(
+                { workspaceId: TEST_IDS.WORKSPACE_1, limit: 2 },
+                mockCommsApi,
+            )
+
+            const structuredContent = extractStructuredContent(result)
+            expect(structuredContent.totalConversations).toBe(2)
+            expect(structuredContent.hasMore).toBe(false)
+            expect(structuredContent).not.toHaveProperty('cursor')
+            expect(extractTextContent(result)).not.toContain('More results available')
+        })
+
+        it('should continue after the last row of the previous page', async () => {
+            mockCommsApi.conversations.getConversations.mockResolvedValueOnce(pageRows)
+            const first = await listConversations.execute(
+                { workspaceId: TEST_IDS.WORKSPACE_1, limit: 2 },
+                mockCommsApi,
+            )
+            const { cursor } = extractStructuredContent(first)
+
+            mockCommsApi.conversations.getConversations.mockResolvedValueOnce([])
+            await listConversations.execute(
+                { workspaceId: TEST_IDS.WORKSPACE_1, limit: 2, cursor },
+                mockCommsApi,
+            )
+
+            expect(mockCommsApi.conversations.getConversations).toHaveBeenLastCalledWith({
+                workspaceId: TEST_IDS.WORKSPACE_1,
+                archived: false,
+                limit: 3,
+                olderThan: new Date('2024-03-02T10:00:00Z'),
+                beforeId: '01900000-0000-7000-8000-000000000002',
+            })
+        })
+
+        it.each([
+            ['not base64 JSON', 'next-page'],
+            [
+                'missing beforeId',
+                Buffer.from('{"olderThan":"2024-03-02T10:00:00.000Z"}').toString('base64url'),
+            ],
+            [
+                'an invalid date',
+                Buffer.from('{"olderThan":"soon","beforeId":"x"}').toString('base64url'),
+            ],
+        ])('should reject a cursor that is %s before calling the API', async (_name, cursor) => {
+            await expect(
+                listConversations.execute(
+                    { workspaceId: TEST_IDS.WORKSPACE_1, cursor },
+                    mockCommsApi,
+                ),
+            ).rejects.toThrow(
+                '`cursor` is not a list-conversations cursor. Pass the cursor from the previous page unchanged.',
+            )
+            expect(mockCommsApi.conversations.getConversations).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('participantIds', () => {
+        const ME = TEST_IDS.USER_1
+        const ALICE = TEST_IDS.USER_2
+        const BOB = TEST_IDS.USER_3
+
+        const selfChat = createMockConversation({ id: 'conv-self', userIds: [ME] })
+        const dmWithAlice = createMockConversation({ id: 'conv-alice', userIds: [ME, ALICE] })
+        const groupWithAliceAndBob = createMockConversation({
+            id: 'conv-alice-bob',
+            title: 'Alice and Bob',
+            userIds: [BOB, ME, ALICE],
+        })
+        const secondGroupWithAliceAndBob = createMockConversation({
+            id: 'conv-alice-bob-2',
+            userIds: [ALICE, BOB, ME],
+        })
+        const dmWithBob = createMockConversation({ id: 'conv-bob', userIds: [ME, BOB] })
+
+        function scanRow(index: number) {
+            return createMockConversation({
+                id: `conv-scan-${index}`,
+                userIds: [ME, 90000 + index],
+                lastActive: new Date(Date.UTC(2024, 0, 1, 0, 0, 0) - index * 1000),
+            })
+        }
+
+        beforeEach(() => {
+            mockCommsApi.users.getSessionUser.mockResolvedValue(createMockUser({ id: ME }))
+            mockCommsApi.workspaceUsers.getUsersByIds.mockImplementation(
+                usersByIds([
+                    { id: ME, fullName: 'Me' },
+                    { id: ALICE, fullName: 'Alice' },
+                    { id: BOB, fullName: 'Bob' },
                 ]),
             )
+        })
+
+        it('should return every conversation with exactly these participants plus you', async () => {
+            mockCommsApi.conversations.getConversations.mockResolvedValue([
+                selfChat,
+                dmWithAlice,
+                groupWithAliceAndBob,
+                dmWithBob,
+                secondGroupWithAliceAndBob,
+            ])
+
+            const result = await listConversations.execute(
+                { workspaceId: TEST_IDS.WORKSPACE_1, participantIds: [ALICE, BOB] },
+                mockCommsApi,
+            )
+
+            const structuredContent = extractStructuredContent(result)
+            expect(structuredContent.conversations.map((c) => c.id)).toEqual([
+                'conv-alice-bob',
+                'conv-alice-bob-2',
+            ])
+            expect(structuredContent.totalConversations).toBe(2)
+            expect(structuredContent).not.toHaveProperty('hasMore')
+            expect(structuredContent).not.toHaveProperty('cursor')
+            expect(extractTextContent(result)).toMatchSnapshot()
+        })
+
+        it('should find the conversation with only you for an empty array', async () => {
+            mockCommsApi.conversations.getConversations.mockResolvedValue([dmWithAlice, selfChat])
+
+            const result = await listConversations.execute(
+                { workspaceId: TEST_IDS.WORKSPACE_1, participantIds: [] },
+                mockCommsApi,
+            )
+
+            expect(extractStructuredContent(result).conversations.map((c) => c.id)).toEqual([
+                'conv-self',
+            ])
+        })
+
+        it('should treat your own ID in participantIds as already included', async () => {
+            mockCommsApi.conversations.getConversations.mockResolvedValue([selfChat, dmWithAlice])
+
+            const result = await listConversations.execute(
+                { workspaceId: TEST_IDS.WORKSPACE_1, participantIds: [ME, ALICE] },
+                mockCommsApi,
+            )
+
+            expect(extractStructuredContent(result).conversations.map((c) => c.id)).toEqual([
+                'conv-alice',
+            ])
+        })
+
+        it('should scan with the largest page the API allows, active only by default', async () => {
+            mockCommsApi.conversations.getConversations.mockResolvedValue([dmWithAlice])
+
+            await listConversations.execute(
+                { workspaceId: TEST_IDS.WORKSPACE_1, participantIds: [ALICE] },
+                mockCommsApi,
+            )
+
+            expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledTimes(1)
+            expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledWith({
+                workspaceId: TEST_IDS.WORKSPACE_1,
+                archived: false,
+                limit: 500,
+            })
+        })
+
+        it('should include archived conversations in the scan when includeArchived is true', async () => {
+            mockCommsApi.conversations.getConversations.mockResolvedValue([
+                createMockConversation({ id: 'conv-alice', userIds: [ME, ALICE], archived: true }),
+            ])
+
+            const result = await listConversations.execute(
+                {
+                    workspaceId: TEST_IDS.WORKSPACE_1,
+                    participantIds: [ALICE],
+                    includeArchived: true,
+                },
+                mockCommsApi,
+            )
+
+            expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledWith({
+                workspaceId: TEST_IDS.WORKSPACE_1,
+                limit: 500,
+            })
+            expect(extractStructuredContent(result).conversations).toEqual([
+                expect.objectContaining({ id: 'conv-alice', archived: true }),
+            ])
+        })
+
+        it('should walk every page and find a match past the first', async () => {
+            const firstPage = Array.from({ length: 500 }, (_, index) => scanRow(index))
+            mockCommsApi.conversations.getConversations
+                .mockResolvedValueOnce(firstPage)
+                .mockResolvedValueOnce([dmWithAlice])
+
+            const result = await listConversations.execute(
+                { workspaceId: TEST_IDS.WORKSPACE_1, participantIds: [ALICE] },
+                mockCommsApi,
+            )
+
+            expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledTimes(2)
+            expect(mockCommsApi.conversations.getConversations).toHaveBeenNthCalledWith(2, {
+                workspaceId: TEST_IDS.WORKSPACE_1,
+                archived: false,
+                limit: 500,
+                olderThan: new Date(Date.UTC(2024, 0, 1, 0, 0, 0) - 499 * 1000),
+                beforeId: 'conv-scan-499',
+            })
+            expect(extractStructuredContent(result).conversations.map((c) => c.id)).toEqual([
+                'conv-alice',
+            ])
+        })
+
+        it('should throw rather than return a partial result when the workspace is too large to scan', async () => {
+            let page = 0
+            mockCommsApi.conversations.getConversations.mockImplementation(async () => {
+                const offset = page++ * 500
+                return Array.from({ length: 500 }, (_, index) => scanRow(offset + index))
+            })
+
+            await expect(
+                listConversations.execute(
+                    { workspaceId: TEST_IDS.WORKSPACE_1, participantIds: [ALICE] },
+                    mockCommsApi,
+                ),
+            ).rejects.toThrow(
+                `Workspace ${TEST_IDS.WORKSPACE_1} has more than 10000 conversations, too many to search by participant.`,
+            )
+            expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledTimes(21)
+        })
+
+        it('should answer from a workspace with exactly as many conversations as the scan reads', async () => {
+            let page = 0
+            mockCommsApi.conversations.getConversations.mockImplementation(async () => {
+                if (page === 20) {
+                    return []
+                }
+                const offset = page++ * 500
+                return Array.from({ length: 500 }, (_, index) => scanRow(offset + index))
+            })
+
+            const result = await listConversations.execute(
+                { workspaceId: TEST_IDS.WORKSPACE_1, participantIds: [90000 + 9999] },
+                mockCommsApi,
+            )
+
+            expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledTimes(21)
+            expect(extractStructuredContent(result).conversations.map((c) => c.id)).toEqual([
+                'conv-scan-9999',
+            ])
+        })
+
+        it('should suggest includeArchived when no active conversation matches', async () => {
+            mockCommsApi.conversations.getConversations.mockResolvedValue([dmWithBob])
+
+            const result = await listConversations.execute(
+                { workspaceId: TEST_IDS.WORKSPACE_1, participantIds: [ALICE] },
+                mockCommsApi,
+            )
+
+            expect(extractStructuredContent(result)).toEqual({
+                type: 'list_conversations',
+                workspaceId: TEST_IDS.WORKSPACE_1,
+                conversations: [],
+                totalConversations: 0,
+            })
+            expect(extractTextContent(result)).toMatchSnapshot()
+        })
+
+        it('should not suggest includeArchived when archived conversations were searched', async () => {
+            mockCommsApi.conversations.getConversations.mockResolvedValue([dmWithBob])
+
+            const result = await listConversations.execute(
+                {
+                    workspaceId: TEST_IDS.WORKSPACE_1,
+                    participantIds: [ALICE],
+                    includeArchived: true,
+                },
+                mockCommsApi,
+            )
+
+            expect(extractTextContent(result)).not.toContain('includeArchived')
+        })
+
+        it.each([
+            ['limit', { limit: 5 }],
+            ['cursor', { cursor: 'next-page' }],
+        ])('should reject %s with participantIds', async (_name, paging) => {
+            await expect(
+                listConversations.execute(
+                    { workspaceId: TEST_IDS.WORKSPACE_1, participantIds: [ALICE], ...paging },
+                    mockCommsApi,
+                ),
+            ).rejects.toThrow(
+                '`limit` and `cursor` do not apply with `participantIds`: it returns every match in one call.',
+            )
+            expect(mockCommsApi.conversations.getConversations).not.toHaveBeenCalled()
+        })
+
+        it('should reject participantIds with searchText', async () => {
+            await expect(
+                listConversations.execute(
+                    {
+                        workspaceId: TEST_IDS.WORKSPACE_1,
+                        participantIds: [ALICE],
+                        searchText: 'Outcasts',
+                    },
+                    mockCommsApi,
+                ),
+            ).rejects.toThrow('Pass either `participantIds` or `searchText`, not both.')
+            expect(mockCommsApi.search.search).not.toHaveBeenCalled()
+            expect(mockCommsApi.conversations.getConversations).not.toHaveBeenCalled()
         })
     })
 
@@ -677,6 +1054,8 @@ describe(`${LIST_CONVERSATIONS} tool`, () => {
             expect(mockCommsApi.conversations.getConversation).not.toHaveBeenCalled()
             expect(mockCommsApi.conversations.getConversations).toHaveBeenCalledWith({
                 workspaceId: TEST_IDS.WORKSPACE_1,
+                archived: false,
+                limit: 21,
             })
         })
 
@@ -767,31 +1146,6 @@ describe(`${LIST_CONVERSATIONS} tool`, () => {
                 hasMore: true,
                 cursor: 'next-page',
             })
-        })
-
-        it('should leave paging fields out without searchText', async () => {
-            mockCommsApi.conversations.getConversations.mockResolvedValue([])
-
-            const result = await listConversations.execute(
-                { workspaceId: TEST_IDS.WORKSPACE_1 },
-                mockCommsApi,
-            )
-
-            const structuredContent = extractStructuredContent(result)
-            expect(structuredContent).not.toHaveProperty('hasMore')
-            expect(structuredContent).not.toHaveProperty('cursor')
-        })
-
-        it.each([
-            ['limit', { limit: 5 }],
-            ['cursor', { cursor: 'next-page' }],
-        ])('should reject %s without searchText', async (_name, paging) => {
-            await expect(
-                listConversations.execute(
-                    { workspaceId: TEST_IDS.WORKSPACE_1, ...paging },
-                    mockCommsApi,
-                ),
-            ).rejects.toThrow('`limit` and `cursor` require `searchText`.')
         })
 
         it('should propagate search errors', async () => {

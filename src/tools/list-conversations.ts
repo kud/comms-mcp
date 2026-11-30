@@ -15,6 +15,12 @@ const ArgsSchema = {
         .describe(
             'Whether to include archived conversations. If true, both active and archived conversations are returned. Defaults to false (active conversations only).',
         ),
+    participantIds: z
+        .array(z.number())
+        .optional()
+        .describe(
+            'Find conversations by who is in them: user IDs of the other participants, from get-users. Returns every conversation whose participants are exactly you plus these users, in one call with no paging. An empty array finds the conversation with only you.',
+        ),
     searchText: z
         .string()
         .optional()
@@ -27,13 +33,13 @@ const ArgsSchema = {
         .min(1)
         .max(100)
         .optional()
-        .describe(
-            'Maximum number of search results per page. Only used with searchText. Defaults to 20.',
-        ),
+        .describe('Conversations per page. Defaults to 20. Not used with participantIds.'),
     cursor: z
         .string()
         .optional()
-        .describe('Cursor for the next page of search results. Only used with searchText.'),
+        .describe(
+            'Cursor for the next page, from the previous call. Not used with participantIds.',
+        ),
 }
 
 type ConversationData = {
@@ -63,10 +69,25 @@ type ConversationSearch = {
     cursor: string | undefined
 }
 
-type SearchPage = {
+type ConversationPage = {
     conversations: Conversation[]
     hasMore: boolean
     cursor?: string
+}
+
+type ConversationResults = {
+    conversations: Conversation[]
+    // Absent when the results are complete rather than one page of many.
+    page?: { hasMore: boolean; cursor?: string }
+    // Shown instead of the list when nothing matched.
+    emptyHint?: string
+}
+
+// The API's compound `(lastActive, id)` keyset: rows strictly older than this
+// boundary, so pages never repeat or skip a row.
+type ListBoundary = {
+    olderThan: Date
+    beforeId: string
 }
 
 // Only resolve names for the first few participants of each conversation. A large
@@ -75,7 +96,52 @@ type SearchPage = {
 // participant IDs is still returned in `userIds`.
 const MAX_DISPLAYED_PARTICIPANTS = 5
 
-const DEFAULT_SEARCH_LIMIT = 20
+const DEFAULT_LIMIT = 20
+
+// The most rows the API returns in one request.
+const SCAN_PAGE_SIZE = 500
+
+// A participant search reads every conversation. Past this many it throws
+// instead of answering from part of the workspace.
+const MAX_SCAN_CONVERSATIONS = 10_000
+
+const ListCursorSchema = z.object({
+    olderThan: z.iso.datetime(),
+    beforeId: z.string().min(1),
+})
+
+const INVALID_CURSOR_MESSAGE =
+    '`cursor` is not a list-conversations cursor. Pass the cursor from the previous page unchanged.'
+
+// Omitting `archived` makes the API return active and archived conversations
+// together, so active-only listings have to ask for `archived: false`.
+function archivedFilter(includeArchived: boolean): { archived?: false } {
+    return includeArchived ? {} : { archived: false }
+}
+
+function boundaryAfter(conversation: Conversation): ListBoundary {
+    return { olderThan: conversation.lastActive, beforeId: conversation.id }
+}
+
+function encodeCursor({ olderThan, beforeId }: ListBoundary): string {
+    return Buffer.from(JSON.stringify({ olderThan: olderThan.toISOString(), beforeId })).toString(
+        'base64url',
+    )
+}
+
+function decodeCursor(cursor: string): ListBoundary {
+    let decoded: unknown
+    try {
+        decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
+    } catch {
+        throw new Error(INVALID_CURSOR_MESSAGE)
+    }
+    const parsed = ListCursorSchema.safeParse(decoded)
+    if (!parsed.success) {
+        throw new Error(INVALID_CURSOR_MESSAGE)
+    }
+    return { olderThan: new Date(parsed.data.olderThan), beforeId: parsed.data.beforeId }
+}
 
 // Resolve user IDs to names. IDs that can't be resolved are simply absent from
 // the returned map.
@@ -103,7 +169,7 @@ async function searchConversations(
     workspaceId: number,
     includeArchived: boolean,
     { searchText, limit, cursor }: ConversationSearch,
-): Promise<SearchPage> {
+): Promise<ConversationPage> {
     const { items, hasMore, nextCursorMark } = await client.search.search({
         type: 'conversations',
         query: searchText,
@@ -143,14 +209,112 @@ async function searchConversations(
     }
 }
 
-function getSearchPageOutput(searchPage: SearchPage | undefined): {
+function getConversationRows(
+    client: CommsApi,
+    workspaceId: number,
+    includeArchived: boolean,
+    limit: number,
+    boundary: ListBoundary | undefined,
+): Promise<Conversation[]> {
+    return client.conversations.getConversations({
+        workspaceId,
+        ...archivedFilter(includeArchived),
+        limit,
+        ...boundary,
+    })
+}
+
+async function listConversationsPage(
+    client: CommsApi,
+    workspaceId: number,
+    includeArchived: boolean,
+    limit: number,
+    boundary: ListBoundary | undefined,
+): Promise<ConversationPage> {
+    // One row past the page says whether another page exists, so a short page
+    // is never mistaken for the last one.
+    const rows = await getConversationRows(
+        client,
+        workspaceId,
+        includeArchived,
+        limit + 1,
+        boundary,
+    )
+    const conversations = rows.slice(0, limit)
+    const last = conversations.at(-1)
+    const hasMore = rows.length > limit
+    return {
+        conversations,
+        hasMore,
+        ...(hasMore && last ? { cursor: encodeCursor(boundaryAfter(last)) } : {}),
+    }
+}
+
+async function scanConversations(
+    client: CommsApi,
+    workspaceId: number,
+    includeArchived: boolean,
+): Promise<Conversation[]> {
+    const conversations: Conversation[] = []
+    let boundary: ListBoundary | undefined
+    for (;;) {
+        const rows = await getConversationRows(
+            client,
+            workspaceId,
+            includeArchived,
+            SCAN_PAGE_SIZE,
+            boundary,
+        )
+        // Every full page adds rows, so this also ends a scan that never sees
+        // a short page.
+        if (conversations.length + rows.length > MAX_SCAN_CONVERSATIONS) {
+            throw new Error(
+                `Workspace ${workspaceId} has more than ${MAX_SCAN_CONVERSATIONS} conversations, too many to search by participant.`,
+            )
+        }
+        conversations.push(...rows)
+        const last = rows.at(-1)
+        if (rows.length < SCAN_PAGE_SIZE || !last) {
+            return conversations
+        }
+        boundary = boundaryAfter(last)
+    }
+}
+
+async function findConversationsByParticipants(
+    client: CommsApi,
+    workspaceId: number,
+    includeArchived: boolean,
+    participantIds: number[],
+): Promise<ConversationResults> {
+    const [sessionUser, conversations] = await Promise.all([
+        client.users.getSessionUser(),
+        scanConversations(client, workspaceId, includeArchived),
+    ])
+    // The API adds you to every conversation, so you are always a participant.
+    const wanted = new Set([...participantIds, sessionUser.id])
+    return {
+        conversations: conversations.filter((conversation) => {
+            const members = new Set(conversation.userIds)
+            return members.size === wanted.size && [...wanted].every((id) => members.has(id))
+        }),
+        ...(includeArchived
+            ? {}
+            : {
+                  emptyHint:
+                      'No active conversation has exactly these participants. Set includeArchived to true to also search archived conversations.',
+              }),
+    }
+}
+
+function getPageOutput(page: ConversationResults['page']): {
     lines: string[]
     fields: { hasMore?: boolean; cursor?: string }
 } {
-    if (!searchPage) {
+    if (!page) {
         return { lines: [], fields: {} }
     }
-    const { hasMore, cursor } = searchPage
+    const { hasMore, cursor } = page
     return {
         lines: hasMore
             ? [
@@ -159,33 +323,20 @@ function getSearchPageOutput(searchPage: SearchPage | undefined): {
                   'More results available. Use the cursor to fetch the next page.',
               ]
             : [],
-        fields: { hasMore, ...(cursor && { cursor }) },
+        fields: { hasMore, ...(cursor ? { cursor } : {}) },
     }
+}
+
+function toResults({ conversations, ...page }: ConversationPage): ConversationResults {
+    return { conversations, page }
 }
 
 async function generateConversationsList(
     client: CommsApi,
     workspaceId: number,
-    includeArchived: boolean,
-    search: ConversationSearch | undefined,
+    { conversations, page, emptyHint }: ConversationResults,
 ): Promise<{ textContent: string; structuredContent: ListConversationsStructured }> {
-    // By default only fetch active conversations; optionally include archived ones too
-    let conversations: Conversation[]
-    let searchPage: SearchPage | undefined
-    if (search) {
-        searchPage = await searchConversations(client, workspaceId, includeArchived, search)
-        conversations = searchPage.conversations
-    } else if (includeArchived) {
-        const [active, archived] = await Promise.all([
-            client.conversations.getConversations({ workspaceId }),
-            client.conversations.getConversations({ workspaceId, archived: true }),
-        ])
-        conversations = [...active, ...archived]
-    } else {
-        conversations = await client.conversations.getConversations({ workspaceId })
-    }
-
-    const searchPageOutput = getSearchPageOutput(searchPage)
+    const pageOutput = getPageOutput(page)
 
     if (conversations.length === 0) {
         return {
@@ -193,14 +344,15 @@ async function generateConversationsList(
                 '# Conversations',
                 '',
                 'No conversations found.',
-                ...(searchPageOutput.lines.length > 0 ? ['', ...searchPageOutput.lines] : []),
+                ...(emptyHint ? ['', emptyHint] : []),
+                ...(pageOutput.lines.length > 0 ? ['', ...pageOutput.lines] : []),
             ].join('\n'),
             structuredContent: {
                 type: 'list_conversations',
                 workspaceId,
                 conversations: [],
                 totalConversations: 0,
-                ...searchPageOutput.fields,
+                ...pageOutput.fields,
             },
         }
     }
@@ -263,7 +415,7 @@ async function generateConversationsList(
         lines.push('')
     }
 
-    lines.push(...searchPageOutput.lines)
+    lines.push(...pageOutput.lines)
 
     const textContent = lines.join('\n')
 
@@ -288,7 +440,7 @@ async function generateConversationsList(
             }
         }),
         totalConversations: conversations.length,
-        ...searchPageOutput.fields,
+        ...pageOutput.fields,
     }
 
     return { textContent, structuredContent }
@@ -297,21 +449,56 @@ async function generateConversationsList(
 const listConversations = {
     name: ToolNames.LIST_CONVERSATIONS,
     description:
-        'List conversations (direct messages and group chats) in a workspace, or find group chats by title with searchText. Without searchText, returns the first page of conversations. searchText matches whole words in the titles of titled group chats only: direct messages, untitled group chats, and participant names do not match. Its results are paged with limit and cursor, and a page can have fewer results than limit, so follow hasMore. By default returns only active conversations; set includeArchived to true to also include archived conversations. Returns conversation IDs, titles, the full list of participant user IDs (with names resolved for the first few), archive status, last-active timestamps, snippets, and URLs.',
+        'List conversations (direct messages and group chats) in a workspace, most recently active first, paged with limit and cursor: follow hasMore. To find a conversation by who is in it, such as your direct message with someone, pass participantIds instead of paging. searchText finds group chats by title: it matches whole words in the titles of titled group chats only (not direct messages, untitled group chats or participant names), and its pages can have fewer results than limit. By default returns only active conversations; set includeArchived to true to also include archived ones. Returns conversation IDs, titles, participant user IDs (with names for the first few), archive status, last-active timestamps, snippets, and URLs.',
     parameters: ArgsSchema,
     outputSchema: ListConversationsOutputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     async execute(args, client) {
-        const { workspaceId, includeArchived = false, searchText, limit, cursor } = args
-        if (!searchText && (limit !== undefined || cursor !== undefined)) {
-            throw new Error('`limit` and `cursor` require `searchText`.')
-        }
-        const result = await generateConversationsList(
-            client,
+        const {
             workspaceId,
-            includeArchived,
-            searchText ? { searchText, limit: limit ?? DEFAULT_SEARCH_LIMIT, cursor } : undefined,
-        )
+            includeArchived = false,
+            participantIds,
+            searchText,
+            limit,
+            cursor,
+        } = args
+        let results: ConversationResults
+        if (participantIds) {
+            if (searchText) {
+                throw new Error('Pass either `participantIds` or `searchText`, not both.')
+            }
+            if (limit !== undefined || cursor !== undefined) {
+                throw new Error(
+                    '`limit` and `cursor` do not apply with `participantIds`: it returns every match in one call.',
+                )
+            }
+            results = await findConversationsByParticipants(
+                client,
+                workspaceId,
+                includeArchived,
+                participantIds,
+            )
+        } else if (searchText) {
+            results = toResults(
+                await searchConversations(client, workspaceId, includeArchived, {
+                    searchText,
+                    limit: limit ?? DEFAULT_LIMIT,
+                    cursor,
+                }),
+            )
+        } else {
+            results = toResults(
+                await listConversationsPage(
+                    client,
+                    workspaceId,
+                    includeArchived,
+                    limit ?? DEFAULT_LIMIT,
+                    cursor === undefined ? undefined : decodeCursor(cursor),
+                ),
+            )
+        }
+
+        const result = await generateConversationsList(client, workspaceId, results)
 
         return {
             textContent: result.textContent,
