@@ -1,3 +1,15 @@
+## [12.0.0](https://github.com/todoist/comms-mcp/compare/v11.6.2...v12.0.0) (2026-11-30)
+
+### ⚠ BREAKING CHANGES
+
+* **list-conversations:** list-conversations rejects limit and cursor with
+searchText, and its search results no longer carry hasMore or cursor.
+
+### Features
+
+* **list-conversations:** page every conversation and find one by participants ([#114](https://github.com/todoist/comms-mcp/issues/114)) ([dcd5c0f](https://github.com/todoist/comms-mcp/commit/dcd5c0f7b0254b57da2c62fafc50e23fe5658d85)), closes [#112](https://github.com/todoist/comms-mcp/issues/112)
+* **list-conversations:** return every searchText match in one call ([#115](https://github.com/todoist/comms-mcp/issues/115)) ([4e2a4a0](https://github.com/todoist/comms-mcp/commit/4e2a4a01b92f271d59b944e93f4c8d0bcde5fc08)), closes [#112](https://github.com/todoist/comms-mcp/issues/112)
+
 ## [11.6.2](https://github.com/todoist/comms-mcp/compare/v11.6.1...v11.6.2) (2026-11-30)
 
 ### Bug Fixes
