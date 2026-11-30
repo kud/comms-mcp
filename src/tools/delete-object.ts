@@ -1,8 +1,7 @@
 import type { CommsApi } from '@todoist/comms-sdk'
+import type { QuestionContext } from '@todoist/mcp-core'
 import { z } from 'zod'
 import type { CommsTool } from '../comms-tool.js'
-import { logConfirmation } from '../utils/confirmation-log.js'
-import { degradeWithLog } from '../utils/degrade.js'
 import { DeleteObjectOutputSchema, type DeleteObjectStructured } from '../utils/output-schemas.js'
 import { quote } from '../utils/quote.js'
 import { DeleteTargetTypeSchema } from '../utils/target-types.js'
@@ -80,31 +79,30 @@ const CANNOT_UNDO = "This can't be undone."
  * The name only makes the question clearer, so a lookup that fails names the object by its ID
  * instead of stopping a delete the user may well confirm.
  */
-async function describeDeletion(client: CommsApi, args: Args): Promise<string> {
-    const { targetType, targetId } = args
-    const degrade = degradeWithLog(
-        ToolNames.DELETE_OBJECT,
-        `failed to look up the ${targetType} for the delete question`,
-        { targetType, targetId },
-        undefined,
-    )
+async function describeDeletion(
+    client: CommsApi,
+    { targetType, targetId }: Args,
+    lookUp: QuestionContext['lookUp'],
+): Promise<string> {
     switch (targetType) {
         case 'thread': {
-            const thread = await client.threads.getThread(targetId).catch(degrade)
+            const thread = await lookUp('thread', () => client.threads.getThread(targetId))
             const named = thread
                 ? `the thread "${quote(thread.title)}"`
                 : `this thread (id=${targetId})`
             return `Delete ${named} and all its comments? ${CANNOT_UNDO}`
         }
         case 'comment': {
-            const comment = await client.comments.getComment(targetId).catch(degrade)
+            const comment = await lookUp('comment', () => client.comments.getComment(targetId))
             const named = comment
                 ? `the comment "${quote(comment.content)}"`
                 : `this comment (id=${targetId})`
             return `Delete ${named}? ${CANNOT_UNDO}`
         }
         case 'message': {
-            const message = await client.conversationMessages.getMessage(targetId).catch(degrade)
+            const message = await lookUp('message', () =>
+                client.conversationMessages.getMessage(targetId),
+            )
             const named = message
                 ? `the message "${quote(message.content)}"`
                 : `this message (id=${targetId})`
@@ -125,10 +123,9 @@ const deleteObject = {
 
         const confirmation = (await request?.confirm({
             key: 'delete',
-            message: () => describeDeletion(client, args),
+            message: ({ lookUp }) => describeDeletion(client, args, lookUp),
         })) ?? { status: 'unavailable' }
         if (confirmation.status === 'asking') return confirmation.result
-        logConfirmation(ToolNames.DELETE_OBJECT, confirmation.status, { targetType, targetId })
 
         // Delete only on a yes, or for a client that cannot ask: anything else deletes nothing.
         if (confirmation.status !== 'confirmed' && confirmation.status !== 'unavailable') {

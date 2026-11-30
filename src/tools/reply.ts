@@ -149,7 +149,6 @@ const reply = {
                     : undefined
             if (refusal) throw new Error(refusal)
             const pending = await confirmNotifyingEveryone(client, request, {
-                toolName: ToolNames.REPLY,
                 channelId: thread.channelId,
                 audience: 'always',
                 describePost: async () => `replies to the thread "${quote(thread.title)}"`,

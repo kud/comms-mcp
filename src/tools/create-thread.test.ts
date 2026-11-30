@@ -1,9 +1,9 @@
 import type { Channel, CommsApi } from '@todoist/comms-sdk'
+import { createMockToolRequest } from '@todoist/mcp-core/testing'
 import { vi } from 'vitest'
 import {
     createMockChannel,
     createMockThread,
-    createMockToolRequest,
     extractStructuredContent,
     extractTextContent,
     TEST_IDS,
@@ -495,7 +495,7 @@ describe(`${CREATE_THREAD} tool`, () => {
             )
 
             expect(mockCommsApi.channels.getChannel).not.toHaveBeenCalled()
-            expect(request.checked).toEqual([])
+            expect(request.questions).toEqual([])
             expect(mockCommsApi.threads.createThread).toHaveBeenCalledTimes(1)
         })
 
@@ -564,32 +564,29 @@ describe(`${CREATE_THREAD} tool`, () => {
 
             await createThread.execute(everyone, mockCommsApi, request)
 
-            expect(request.checked).toEqual(['notify-everyone'])
             expect(mockCommsApi.channels.getChannel).not.toHaveBeenCalled()
             expect(mockCommsApi.threads.createThread).toHaveBeenCalledWith(
                 expect.objectContaining({ notifyAudience: 'channel' }),
             )
         })
 
-        it('should record the outcome, with IDs and the head count only', async () => {
+        it('should post without asking when the client cannot ask', async () => {
             channelOf(11)
             mockCommsApi.threads.createThread.mockResolvedValue(createMockThread())
-            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+            const request = createMockToolRequest('unavailable')
 
-            await createThread.execute(everyone, mockCommsApi, createMockToolRequest('unavailable'))
+            await createThread.execute(everyone, mockCommsApi, request)
 
-            expect(consoleError).toHaveBeenCalledWith('create-thread: confirmation unavailable', {
-                channelId: TEST_IDS.CHANNEL_1,
-                people: 10,
-            })
-            consoleError.mockRestore()
+            expect(request.questions).toEqual([])
+            expect(mockCommsApi.threads.createThread).toHaveBeenCalledWith(
+                expect.objectContaining({ notifyAudience: 'channel' }),
+            )
         })
 
         // The user answered about the channel as it was when asked. A member leaving before the
         // call that carries the answer must not turn a decline into a post.
         it('should stand by a decline when the channel has since dropped below 10 people', async () => {
             channelOf(10)
-            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
             await expect(
                 createThread.execute(everyone, mockCommsApi, createMockToolRequest('declined')),
@@ -597,10 +594,6 @@ describe(`${CREATE_THREAD} tool`, () => {
 
             expect(mockCommsApi.threads.createThread).not.toHaveBeenCalled()
             expect(mockCommsApi.channels.getChannel).not.toHaveBeenCalled()
-            expect(consoleError).toHaveBeenCalledWith('create-thread: confirmation declined', {
-                channelId: TEST_IDS.CHANNEL_1,
-            })
-            consoleError.mockRestore()
         })
 
         it('should post nothing when the user declines, and say how to reach fewer people', async () => {

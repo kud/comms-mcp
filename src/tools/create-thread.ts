@@ -58,7 +58,6 @@ const createThread = {
         // Called directly, with no MCP request, the tool cannot ask, so it looks nothing up.
         if (request && (notifyAudience === 'channel' || namesNoAudience)) {
             const pending = await confirmNotifyingEveryone(client, request, {
-                toolName: ToolNames.CREATE_THREAD,
                 channelId,
                 audience: notifyAudience === 'channel' ? 'always' : 'if-channel-default',
                 describePost: async () => `posts the thread "${quote(title)}"`,

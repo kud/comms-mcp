@@ -1,11 +1,11 @@
 import { CommsRequestError, type CommsApi } from '@todoist/comms-sdk'
+import { createMockToolRequest } from '@todoist/mcp-core/testing'
 import { vi } from 'vitest'
 import {
     createMockChannel,
     createMockComment,
     createMockConversationMessage,
     createMockThread,
-    createMockToolRequest,
     extractStructuredContent,
     extractTextContent,
     TEST_IDS,
@@ -690,7 +690,6 @@ describe(`${REPLY} tool`, () => {
 
             await reply.execute(everyone, mockCommsApi, request)
 
-            expect(request.checked).toEqual(['notify-everyone'])
             expect(mockCommsApi.channels.getChannel).not.toHaveBeenCalled()
             expect(mockCommsApi.comments.createComment).toHaveBeenCalledWith(
                 expect.objectContaining({ notifyAudience: 'channel' }),
@@ -742,7 +741,7 @@ describe(`${REPLY} tool`, () => {
             await expect(reply.execute(everyone, mockCommsApi, request)).rejects.toThrow(
                 `Thread ${TEST_IDS.THREAD_1} is closed, so it does not accept new comments`,
             )
-            expect(request.checked).toEqual([])
+            expect(request.questions).toEqual([])
             expect(mockCommsApi.comments.createComment).not.toHaveBeenCalled()
         })
     })

@@ -1,6 +1,5 @@
 import type { Channel, CommsApi } from '@todoist/comms-sdk'
 import type { Confirmation, InputRequiredToolResult, ToolRequest } from '@todoist/mcp-core'
-import { logConfirmation } from './confirmation-log.js'
 
 /** The web app asks before "Everyone in channel" notifies this many people or more. */
 const MIN_PEOPLE_BEFORE_ASKING = 10
@@ -17,7 +16,6 @@ function channelDefaultsToEveryone(channel: Channel): boolean {
 }
 
 type NotifyEveryoneQuestion = {
-    toolName: string
     channelId: string
     /**
      * `always` for `notifyAudience: 'channel'`; `if-channel-default` for a new thread that names
@@ -30,7 +28,7 @@ type NotifyEveryoneQuestion = {
 
 /**
  * Asks the user before a post notifies everyone in a channel of 10 or more people, as the web
- * app does, and records how that was settled (`logConfirmation`).
+ * app does. mcp-core reports how the question was settled.
  *
  * Resolves to the result to return while the question is open, or to `undefined` when the post
  * can go ahead: the user confirmed, the client cannot ask, or the post reaches fewer people.
@@ -45,13 +43,10 @@ type NotifyEveryoneQuestion = {
 export async function confirmNotifyingEveryone(
     client: CommsApi,
     request: ToolRequest,
-    { toolName, channelId, audience, describePost }: NotifyEveryoneQuestion,
+    { channelId, audience, describePost }: NotifyEveryoneQuestion,
 ): Promise<InputRequiredToolResult | undefined> {
     const given = request.answer(QUESTION_KEY)
-    if (given) {
-        logConfirmation(toolName, given, { channelId })
-        return settle(given)
-    }
+    if (given) return settle(given)
 
     const channel = await client.channels.getChannel(channelId)
     if (audience === 'if-channel-default' && !channelDefaultsToEveryone(channel)) return undefined
@@ -65,7 +60,6 @@ export async function confirmNotifyingEveryone(
         message: async () =>
             `${people === undefined ? 'Notify everyone in the channel?' : `Notify ${people} people?`} This ${await describePost()} and notifies everyone in the channel "${channel.name}".`,
     })
-    logConfirmation(toolName, confirmation.status, { channelId, people })
     return confirmation.status === 'asking' ? confirmation.result : settle(confirmation.status)
 }
 

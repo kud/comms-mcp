@@ -1,4 +1,3 @@
-import { inputRequired } from '@modelcontextprotocol/server'
 import type {
     Channel,
     Comment,
@@ -8,7 +7,6 @@ import type {
     User,
     Workspace,
 } from '@todoist/comms-sdk'
-import type { Confirmation, ToolRequest } from '@todoist/mcp-core'
 
 /**
  * Creates a mock Channel with all required properties and sensible defaults.
@@ -263,42 +261,4 @@ export function usersByIds<T extends { id: number }>(users: readonly T[]) {
     const byId = new Map(users.map((user) => [user.id, user]))
     return (async ({ userIds }: { userIds: number[] }) =>
         Object.fromEntries(userIds.map((id) => [id, byId.get(id) ?? null]))) as never
-}
-
-/**
- * A `ToolRequest` whose `confirm` answers `status`, standing in for the MCP call a tool serves.
- * `confirmed` and `declined` stand for a call that carries that answer, so `answer` returns it
- * too. `checked` records each key the tool looked for an answer to, through `answer` or
- * `confirm`; `questions` records each question it was asked to put to the user, with a lazy
- * message built.
- */
-export function createMockToolRequest(status: Confirmation['status']): ToolRequest & {
-    checked: string[]
-    questions: { key: string; message: string }[]
-} {
-    const checked: string[] = []
-    const questions: { key: string; message: string }[] = []
-    const check = (key: string) => {
-        if (!checked.includes(key)) checked.push(key)
-    }
-    return {
-        checked,
-        questions,
-        answer(key) {
-            check(key)
-            return status === 'confirmed' || status === 'declined' ? status : undefined
-        },
-        async confirm({ key, message }) {
-            check(key)
-            if (status !== 'asking') return { status }
-            questions.push({
-                key,
-                message: typeof message === 'function' ? await message() : message,
-            })
-            return {
-                status: 'asking',
-                result: { inputRequired: inputRequired({ requestState: `asking:${key}` }) },
-            }
-        },
-    }
 }

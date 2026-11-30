@@ -59,10 +59,10 @@ If the tool pushes the fixed cost (the `tools/list` payload plus `instructions`)
 
 - Declare `request?` optional, so the tool can still be called with two arguments.
 - Run every check that can refuse the call before `confirm`, and write nothing before it: the tool runs from the top again once the user answers.
-- Pass `message` as a function when naming the object costs a lookup; it is built only when the question is asked. The lookup only names the object, so degrade it (`degradeWithLog`) to a question naming it by ID rather than failing the call.
-- Record each settled outcome with `logConfirmation` (`src/utils/confirmation-log.ts`), so declines and clients that cannot ask can be counted.
+- Pass `message` as a function when naming the object costs a lookup; it is built only when the question is asked. Make the lookup through the `lookUp` it is given, with the object type as the subject: a failure then names the object by ID rather than failing the call, and is reported. A lookup that decides whether to ask at all, like the channel in `notify-everyone.ts`, stays outside it and fails the call.
+- mcp-core reports how each question was settled, and each failed lookup, so declines and clients that cannot ask can be counted. Don't log them again.
 - On `declined`, write nothing and tell the model not to try again: in a normal result when the tool's output schema can describe nothing having happened, otherwise in a thrown error (as a declined post does).
-- Test it with `createMockToolRequest` from `src/utils/test-helpers.ts`.
+- Test it with `createMockToolRequest` from `@todoist/mcp-core/testing`: `questions` holds what was asked, and `lookupFailures` the lookups that fell back.
 
 ## Code Style
 
