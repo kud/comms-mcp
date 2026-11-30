@@ -1,3 +1,9 @@
+## [11.6.2](https://github.com/todoist/comms-mcp/compare/v11.6.1...v11.6.2) (2026-11-30)
+
+### Bug Fixes
+
+* fit the instructions in Claude Code's 4,096-character cap ([#118](https://github.com/todoist/comms-mcp/issues/118)) ([e026b97](https://github.com/todoist/comms-mcp/commit/e026b97425d1cf501d00fe78591fd6c17f24729b))
+
 ## [11.6.1](https://github.com/todoist/comms-mcp/compare/v11.6.0...v11.6.1) (2026-11-30)
 
 ### Bug Fixes
