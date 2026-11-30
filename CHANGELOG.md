@@ -1,3 +1,9 @@
+## [11.6.1](https://github.com/todoist/comms-mcp/compare/v11.6.0...v11.6.1) (2026-11-30)
+
+### Bug Fixes
+
+* report confirmations through mcp-core 2.0 ([#113](https://github.com/todoist/comms-mcp/issues/113)) ([1f38e99](https://github.com/todoist/comms-mcp/commit/1f38e9973830641bd3515b2a9e7ecf69c92174fe))
+
 ## [11.6.0](https://github.com/todoist/comms-mcp/compare/v11.5.0...v11.6.0) (2026-11-27)
 
 ### Features
