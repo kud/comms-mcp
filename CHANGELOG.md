@@ -1,3 +1,9 @@
+## [12.2.0](https://github.com/todoist/comms-mcp/compare/v12.1.0...v12.2.0) (2026-12-01)
+
+### Features
+
+* point to the Todoist and Automations MCP servers ([#121](https://github.com/todoist/comms-mcp/issues/121)) ([1b30493](https://github.com/todoist/comms-mcp/commit/1b304938d71d9fc286625ba9c8843a88b38f84f3))
+
 ## [12.1.0](https://github.com/todoist/comms-mcp/compare/v12.0.0...v12.1.0) (2026-11-30)
 
 ### Features
