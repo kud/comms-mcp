@@ -26,6 +26,15 @@ describe('instructions', () => {
         expect(lastRule).toBeGreaterThan(-1)
         expect(lastRule).toBeLessThan(instructions.indexOf('### Tools'))
     })
+
+    // A model with only this server connected otherwise tells the user the other apps have no MCP
+    // support.
+    it('point to the MCP servers of the other Todoist apps', () => {
+        expect(instructions.match(/https:\/\/ai\.todoist\.net\/mcp[\w/]*/g)).toEqual([
+            'https://ai.todoist.net/mcp',
+            'https://ai.todoist.net/mcp/automations',
+        ])
+    })
 })
 
 describe('getMcpServer', () => {

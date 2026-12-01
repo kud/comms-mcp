@@ -9,9 +9,9 @@ import { getMcpServer } from './mcp-server.js'
  * `MCP_TOKEN_BUDGET=NNNN` to experiment without editing the source; `npm run verify` ignores it.
  */
 // Fitting the instructions in Claude Code's 4,096-character cap took 749 tokens off, to 13,708.
-// list-conversations' paging and participantIds then added 90: the fixed cost is 13,798, with the
-// ratchet one token above it.
-const DEFAULT_TOKEN_BUDGET = 13_799
+// list-conversations' paging and participantIds then added 90, and pointing to the other Todoist
+// apps' MCP servers 82: the fixed cost is 13,880, with the ratchet one token above it.
+const DEFAULT_TOKEN_BUDGET = 13_881
 
 describeTokenFootprint({
     createServer: () => getMcpServer({ token: 'test-token' }),

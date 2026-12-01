@@ -39,6 +39,10 @@ Rules:
 - **update-object** edits what you sent. title and silent (rename without the "changed the title" comment) apply to threads only.
 - **delete-object** is irreversible, so confirm with the user first. Deleting a thread removes its comments; only the creator or a workspace admin can delete.
 - **update-user-info**: a status replaces the whole status, so read user-info first to change part of it; status: null removes it.
+
+### Other Todoist apps
+
+Todoist (tasks) and Todoist Automations (workflows on a schedule or trigger that can ask the user questions; Pro and Business plans) are separate MCP servers on the same Todoist account: https://ai.todoist.net/mcp and https://ai.todoist.net/mcp/automations. Never say one has no MCP support: tell the user they can add it.
 `
 
 /**
