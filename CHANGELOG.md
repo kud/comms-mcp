@@ -1,3 +1,26 @@
+## [13.0.0](https://github.com/todoist/comms-mcp/compare/v12.3.0...v13.0.0) (2026-12-02)
+
+### ⚠ BREAKING CHANGES
+
+* the @modelcontextprotocol/server peer dependency is
+now ^2.4.0, which serving skills requires.
+
+* fix: make the skills' calls succeed as written
+
+mark-done needs workspaceId alongside channelId to archive a channel,
+and closing a thread notifies everyone in it even with empty
+recipients. fetch-inbox defaults to 50 items with no sign of more, so
+catch-up asks for 100, and says the inbox and mentions calls can run
+together. search-content needs a keyword.
+
+* fix: use a made-up person in post-a-message's mention example
+
+### Features
+
+* add list-threads to see a channel's threads without a keyword ([#126](https://github.com/todoist/comms-mcp/issues/126)) ([dd9c061](https://github.com/todoist/comms-mcp/commit/dd9c0612fe2a98c7d1e63f46e9c855ba54174025)), closes [#design](https://github.com/todoist/comms-mcp/issues/design)
+* serve a find-and-summarise skill ([#128](https://github.com/todoist/comms-mcp/issues/128)) ([69a8b54](https://github.com/todoist/comms-mcp/commit/69a8b548ac58646fb4c4e58a3d4a0db17ccbf9f6))
+* serve catch-up and post-a-message skills over MCP ([#125](https://github.com/todoist/comms-mcp/issues/125)) ([56075b8](https://github.com/todoist/comms-mcp/commit/56075b8fcec0d10a9c8f4aa909e5d225484d6b8e))
+
 ## [12.3.0](https://github.com/todoist/comms-mcp/compare/v12.2.0...v12.3.0) (2026-12-02)
 
 ### Features
