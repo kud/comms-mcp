@@ -167,6 +167,86 @@ describe(`${REPLY} tool`, () => {
             expect(structuredContent).not.toHaveProperty('groups')
         })
 
+        it('should notify nobody when recipients is an empty array', async () => {
+            const mockComment = createMockComment()
+            mockCommsApi.comments.createComment.mockResolvedValue(mockComment)
+
+            const result = await reply.execute(
+                {
+                    targetType: 'thread',
+                    targetId: TEST_IDS.THREAD_1,
+                    content: 'For the record',
+                    recipients: [],
+                },
+                mockCommsApi,
+            )
+
+            expect(mockCommsApi.comments.createComment).toHaveBeenCalledWith({
+                threadId: TEST_IDS.THREAD_1,
+                content: 'For the record',
+                recipients: [],
+                groups: [],
+                directMentions: [],
+                directGroupMentions: [],
+                notifyAudience: undefined,
+            })
+
+            expect(extractTextContent(result)).toContain('**Notified:** nobody')
+
+            const structuredContent = extractStructuredContent(result)
+            expect(structuredContent.recipients).toEqual([])
+            expect(structuredContent).not.toHaveProperty('groups')
+            expect(structuredContent).not.toHaveProperty('notifyAudience')
+        })
+
+        it('should notify only the groups when recipients is empty and groups are given', async () => {
+            mockCommsApi.comments.createComment.mockResolvedValue(createMockComment())
+
+            const result = await reply.execute(
+                {
+                    targetType: 'thread',
+                    targetId: TEST_IDS.THREAD_1,
+                    content: 'Groups only',
+                    recipients: [],
+                    groups: ['100'],
+                },
+                mockCommsApi,
+            )
+
+            expect(mockCommsApi.comments.createComment).toHaveBeenCalledWith({
+                threadId: TEST_IDS.THREAD_1,
+                content: 'Groups only',
+                recipients: [],
+                groups: ['100'],
+                notifyAudience: undefined,
+            })
+            expect(extractTextContent(result)).not.toContain('**Notified:** nobody')
+        })
+
+        it('should notify the requested audience when recipients is empty and notifyAudience is set', async () => {
+            mockCommsApi.comments.createComment.mockResolvedValue(createMockComment())
+
+            const result = await reply.execute(
+                {
+                    targetType: 'thread',
+                    targetId: TEST_IDS.THREAD_1,
+                    content: 'Thread audience only',
+                    recipients: [],
+                    notifyAudience: 'thread',
+                },
+                mockCommsApi,
+            )
+
+            expect(mockCommsApi.comments.createComment).toHaveBeenCalledWith({
+                threadId: TEST_IDS.THREAD_1,
+                content: 'Thread audience only',
+                recipients: [],
+                groups: undefined,
+                notifyAudience: 'thread',
+            })
+            expect(extractTextContent(result)).not.toContain('**Notified:** nobody')
+        })
+
         it('should post a comment with recipients and groups', async () => {
             const mockComment = createMockComment()
             mockCommsApi.comments.createComment.mockResolvedValue(mockComment)
@@ -250,34 +330,6 @@ describe(`${REPLY} tool`, () => {
             expect(structuredContent.recipients).toEqual([TEST_IDS.USER_1])
             expect(structuredContent.groups).toEqual([100])
             expect(structuredContent.notifyAudience).toBe('channel')
-        })
-
-        it('should treat an explicit empty recipients array as user-provided and skip the default audience', async () => {
-            const mockComment = createMockComment()
-            mockCommsApi.comments.createComment.mockResolvedValue(mockComment)
-
-            const result = await reply.execute(
-                {
-                    targetType: 'thread',
-                    targetId: TEST_IDS.THREAD_1,
-                    content: 'No one to notify explicitly',
-                    recipients: [],
-                },
-                mockCommsApi,
-            )
-
-            expect(mockCommsApi.comments.createComment).toHaveBeenCalledWith({
-                threadId: TEST_IDS.THREAD_1,
-                content: 'No one to notify explicitly',
-                recipients: [],
-                groups: undefined,
-                notifyAudience: undefined,
-            })
-
-            const structuredContent = extractStructuredContent(result)
-            expect(structuredContent.recipients).toEqual([])
-            expect(structuredContent).not.toHaveProperty('groups')
-            expect(structuredContent).not.toHaveProperty('notifyAudience')
         })
     })
 
@@ -406,6 +458,57 @@ describe(`${REPLY} tool`, () => {
             expect(structuredContent.threadAction).toBe('close')
             expect(structuredContent.replyId).toBe(mockComment.id)
             expect(structuredContent.notifyAudience).toBe('thread')
+        })
+
+        it('should reopen a thread without notifying anyone when recipients is empty', async () => {
+            mockCommsApi.threads.reopenThread.mockResolvedValue(createMockComment())
+
+            const result = await reply.execute(
+                {
+                    targetType: 'thread',
+                    targetId: TEST_IDS.THREAD_1,
+                    content: 'Reopening quietly.',
+                    recipients: [],
+                    threadAction: 'reopen',
+                },
+                mockCommsApi,
+            )
+
+            expect(mockCommsApi.threads.reopenThread).toHaveBeenCalledWith({
+                id: TEST_IDS.THREAD_1,
+                content: 'Reopening quietly.',
+                recipients: [],
+                groups: [],
+                directMentions: [],
+                directGroupMentions: [],
+                notifyAudience: undefined,
+            })
+            expect(extractTextContent(result)).toContain('**Notified:** nobody')
+        })
+
+        // Comms notifies everyone in the thread whenever it is closed, so the reply cannot say nobody.
+        it('should not claim to notify nobody when closing with empty recipients', async () => {
+            mockCommsApi.threads.closeThread.mockResolvedValue(createMockComment())
+
+            const result = await reply.execute(
+                {
+                    targetType: 'thread',
+                    targetId: TEST_IDS.THREAD_1,
+                    content: 'Closing.',
+                    recipients: [],
+                    threadAction: 'close',
+                },
+                mockCommsApi,
+            )
+
+            expect(mockCommsApi.threads.closeThread).toHaveBeenCalledWith({
+                id: TEST_IDS.THREAD_1,
+                content: 'Closing.',
+                recipients: [],
+                groups: undefined,
+                notifyAudience: undefined,
+            })
+            expect(extractTextContent(result)).not.toContain('**Notified:** nobody')
         })
 
         it('should reopen a thread with the reply when threadAction is reopen', async () => {

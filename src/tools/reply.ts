@@ -30,7 +30,7 @@ const ArgsSchema = {
         .array(z.number())
         .optional()
         .describe(
-            'Optional array of user IDs to notify (thread replies only; ignored for conversation replies, which notify all participants automatically). If omitted with no groups and no notifyAudience, thread replies default to notifying everyone who has interacted with the thread.',
+            'Optional user IDs to notify (thread replies only; conversation replies ignore it and notify all participants). With no groups and no notifyAudience, omitting it notifies everyone who has interacted with the thread, and [] notifies nobody (except with threadAction close).',
         ),
     groups: z
         .array(z.string())
@@ -53,17 +53,33 @@ const ArgsSchema = {
 }
 
 /**
- * The SDK call behind each thread action, the state the reply reports, and
- * whether the action leaves the thread closed. Keyed by the SDK's
+ * The SDK call behind each thread action, the state the reply reports,
+ * whether the action leaves the thread closed, and whether Comms notifies
+ * everyone in the thread whatever lists the reply sends. Keyed by the SDK's
  * ThreadAction, so an action the SDK adds fails to compile here instead of
  * being posted as a plain comment.
  */
 const THREAD_ACTION_STEPS = {
-    close: { method: 'closeThread', result: 'Closed', leavesThreadClosed: true },
-    reopen: { method: 'reopenThread', result: 'Reopened', leavesThreadClosed: false },
+    close: {
+        method: 'closeThread',
+        result: 'Closed',
+        leavesThreadClosed: true,
+        notifiesEveryoneInThread: true,
+    },
+    reopen: {
+        method: 'reopenThread',
+        result: 'Reopened',
+        leavesThreadClosed: false,
+        notifiesEveryoneInThread: false,
+    },
 } as const satisfies Record<
     ThreadAction,
-    { method: keyof CommsApi['threads']; result: string; leavesThreadClosed: boolean }
+    {
+        method: keyof CommsApi['threads']
+        result: string
+        leavesThreadClosed: boolean
+        notifiesEveryoneInThread: boolean
+    }
 >
 
 /**
@@ -119,7 +135,7 @@ async function explainRefusedReply(
 const reply = {
     name: ToolNames.REPLY,
     description:
-        'Post a reply to a thread (as a comment) or conversation (as a message). Thread replies notify everyone who has interacted with the thread by default unless specific user recipients, groups, or a notifyAudience are provided. Pass threadAction to close or reopen the thread with the reply.',
+        'Post a reply to a thread (as a comment) or conversation (as a message). Thread replies notify everyone who has interacted with the thread by default unless user recipients, groups, or a notifyAudience are provided. Pass threadAction to close or reopen the thread with the reply.',
     parameters: ArgsSchema,
     outputSchema: ReplyOutputSchema.shape,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
@@ -163,18 +179,37 @@ const reply = {
                 ? (notifyAudience ??
                   (recipients === undefined && !groupsToNotify ? 'thread' : undefined))
                 : undefined
+        // An explicit empty recipients list with no other audience notifies nobody. The direct
+        // mention lists go out empty too: left out, Comms reads them from the content, and a
+        // group mention there notifies the group. An action that notifies everyone in the
+        // thread, such as closing, is never silent.
+        const notifiesNobody =
+            targetType === 'thread' &&
+            !(threadAction && THREAD_ACTION_STEPS[threadAction].notifiesEveryoneInThread) &&
+            recipients?.length === 0 &&
+            !groupsToNotify &&
+            !appliedAudience
 
         let replyId: string
         let created: Date
         let replyUrl: string
 
         if (targetType === 'thread') {
-            const notification = {
-                content,
-                recipients,
-                groups: groupsToNotify,
-                notifyAudience: appliedAudience,
-            }
+            const notification = notifiesNobody
+                ? {
+                      content,
+                      recipients: [],
+                      groups: [],
+                      directMentions: [],
+                      directGroupMentions: [],
+                      notifyAudience: undefined,
+                  }
+                : {
+                      content,
+                      recipients,
+                      groups: groupsToNotify,
+                      notifyAudience: appliedAudience,
+                  }
             const comment = await (
                 threadAction
                     ? client.threads[THREAD_ACTION_STEPS[threadAction].method]({
@@ -230,6 +265,7 @@ const reply = {
             ...(threadAction
                 ? [`**Thread state:** ${THREAD_ACTION_STEPS[threadAction].result}`]
                 : []),
+            ...(notifiesNobody ? ['**Notified:** nobody'] : []),
             '',
             '## Content',
             '',
