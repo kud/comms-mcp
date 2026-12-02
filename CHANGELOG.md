@@ -1,3 +1,9 @@
+## [13.1.0](https://github.com/todoist/comms-mcp/compare/v13.0.0...v13.1.0) (2026-12-02)
+
+### Features
+
+* return emoji reactions from load-thread and load-conversation ([#127](https://github.com/todoist/comms-mcp/issues/127)) ([1bbcc7b](https://github.com/todoist/comms-mcp/commit/1bbcc7b3b461c6ef0b374641a61bba9ff9e35e60))
+
 ## [13.0.0](https://github.com/todoist/comms-mcp/compare/v12.3.0...v13.0.0) (2026-12-02)
 
 ### ⚠ BREAKING CHANGES
