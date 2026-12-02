@@ -1,3 +1,9 @@
+## [13.1.1](https://github.com/todoist/comms-mcp/compare/v13.1.0...v13.1.1) (2026-12-02)
+
+### Bug Fixes
+
+* stop asking for confirmation before deletes and channel-wide posts ([#130](https://github.com/todoist/comms-mcp/issues/130)) ([a908a8f](https://github.com/todoist/comms-mcp/commit/a908a8f64b79919061965d071644d2d0331cc5e4))
+
 ## [13.1.0](https://github.com/todoist/comms-mcp/compare/v13.0.0...v13.1.0) (2026-12-02)
 
 ### Features
