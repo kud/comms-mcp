@@ -20,6 +20,19 @@ import { runAsTool } from './usage-tracking.js'
 const USE_STRUCTURED_CONTENT =
     process.env.USE_STRUCTURED_CONTENT === 'true' || process.env.NODE_ENV === 'test'
 
+/**
+ * Whether tools ask the user to confirm over MCP: `delete-object` before it deletes, and
+ * `create-thread` and `reply` before they notify everyone in a channel of 10 or more people. Off for
+ * now: clients that declare form elicitation don't reliably put the question to the user. Headless
+ * and SDK-hosted Claude Code answers `cancel` at once, other clients never answer, and an unattended
+ * run has nobody to ask, so each of those could not write at all:
+ * https://github.com/todoist/todoist-mcp/issues/822
+ *
+ * Set it to `true` to ask again. The "confirmations over MCP" tests in `mcp-server.test.ts` pin it
+ * off, so they change with it.
+ */
+const ASK_BEFORE_IRREVERSIBLE_WRITES: boolean = false
+
 function formatError(error: unknown): string {
     return error instanceof Error ? error.message : 'An unknown error occurred'
 }
@@ -50,8 +63,27 @@ function registerTools({
     })
 
     for (const tool of tools) {
-        register(server, tool)
+        register(server, ASK_BEFORE_IRREVERSIBLE_WRITES ? tool : withoutConfirmations(tool))
     }
+}
+
+const TOOLS_WITHOUT_CONFIRMATIONS = new WeakMap<AnyCommsTool, AnyCommsTool>()
+
+/**
+ * The tool without the `request` it would ask the user through, so it writes as it does for a
+ * client that cannot ask.
+ *
+ * Each tool is wrapped once: mcp-core caches a tool's schemas against the tool object, and a server
+ * may be built for every request, so a fresh wrapper each time would rebuild every schema per
+ * request.
+ */
+function withoutConfirmations(tool: AnyCommsTool): AnyCommsTool {
+    let wrapped = TOOLS_WITHOUT_CONFIRMATIONS.get(tool)
+    if (!wrapped) {
+        wrapped = { ...tool, execute: (args, client) => tool.execute(args, client) }
+        TOOLS_WITHOUT_CONFIRMATIONS.set(tool, wrapped)
+    }
+    return wrapped
 }
 
 export { registerTools }

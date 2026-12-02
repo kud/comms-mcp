@@ -60,11 +60,10 @@ describe('registerTools', () => {
         const context = {} as Parameters<typeof first.callback>[1]
         await first.callback(args, context)
         await second.callback(args, context)
-        // The third argument is the request mcp-core passes every call, for asking the user.
-        const request = expect.objectContaining({ confirm: expect.any(Function) })
+        // No request for asking the user is passed while ASK_BEFORE_IRREVERSIBLE_WRITES is off.
         expect(tool.execute.mock.calls).toEqual([
-            [args, firstClient, request],
-            [args, secondClient, request],
+            [args, firstClient],
+            [args, secondClient],
         ])
     })
 })

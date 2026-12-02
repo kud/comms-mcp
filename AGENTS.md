@@ -55,7 +55,9 @@ If the tool pushes the fixed cost (the `tools/list` payload plus `instructions`)
 
 ## Ask before a write that cannot be undone
 
-`delete-object` asks the user to confirm before it deletes, and `create-thread` and `reply` ask before notifying everyone in a channel of 10 or more people, as the web app does (`src/utils/notify-everyone.ts`). Both go through `request.confirm` from `@todoist/mcp-core` (the third argument of `execute`). A client that can show a form puts the question to the user; one that cannot gets `unavailable`, and the tool acts as it did before. Follow it for a new tool whose write cannot be undone:
+`delete-object` can ask the user to confirm before it deletes, and `create-thread` and `reply` can ask before notifying everyone in a channel of 10 or more people, as the web app does (`src/utils/notify-everyone.ts`). Both go through `request.confirm` from `@todoist/mcp-core` (the third argument of `execute`). A client that can show a form puts the question to the user; one that cannot gets `unavailable`, and the tool acts as it did before.
+
+This is switched off for now by `ASK_BEFORE_IRREVERSIBLE_WRITES` in `src/mcp-helpers.ts`: `registerTools` registers every tool without its `request`, so nothing is asked over MCP. Clients that declare form elicitation don't reliably put the question to the user, and the writes could not go through at all ([todoist/todoist-mcp#822](https://github.com/todoist/todoist-mcp/issues/822)). The tools keep their confirmation code, so setting that constant to `true` turns it back on. Follow it for a new tool whose write cannot be undone:
 
 - Declare `request?` optional, so the tool can still be called with two arguments.
 - Run every check that can refuse the call before `confirm`, and write nothing before it: the tool runs from the top again once the user answers.
