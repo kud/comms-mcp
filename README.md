@@ -165,6 +165,15 @@ small number of calls.
 
 For details, see [src/tools](src/tools).
 
+### Skills
+
+The server also serves skills over the `io.modelcontextprotocol/skills` extension: workflows a client loads only when a task calls for them.
+
+- **catch-up**: gather what is unread and what mentions the user across their workspaces, sort it by what needs them, then reply, mark done or mark read as they agree.
+- **post-a-message**: choose between a thread reply, a new thread, a direct message and a group chat, resolve names to IDs, write mentions, and notify exactly the right people.
+
+They live in `src/skills/`, one file per skill, and `src/skills/skills.ts` lists them. Serving them comes from `@todoist/mcp-core/skills`, which needs `@modelcontextprotocol/server` 2.4 or later. Only some clients load skills, so routing and safety rules stay in the `instructions` and the tool descriptions, which must never route to a skill. In a skill, bold is reserved for tool names (`**fetch-inbox**`). `src/skills/skills.test.ts` runs mcp-core's `describeServedSkills`, which checks that the server serves exactly these skills, that every tool a skill names in bold exists, and that the instructions don't mention skills.
+
 ## Environment Variables
 
 | Variable                               | Default      | Description                                                                                                                                                                                                                                                                                                                  |

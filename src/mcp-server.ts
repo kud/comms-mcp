@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server'
 import type { McpServerOptions } from '@todoist/mcp-core/host'
 import { registerTools } from './mcp-helpers.js'
+import { registerSkills } from './skills/skills.js'
 import { registeredTools } from './tool-registry.js'
 import { COMMS_MCP_VERSION, createCommsClient } from './usage-tracking.js'
 
@@ -66,6 +67,7 @@ function getMcpServer({ token, baseUrl }: McpServerOptions) {
     const comms = createCommsClient({ token, baseUrl })
 
     registerTools({ tools: registeredTools, server, client: comms })
+    registerSkills(server)
 
     return server
 }
