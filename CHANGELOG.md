@@ -1,3 +1,9 @@
+## [12.3.0](https://github.com/todoist/comms-mcp/compare/v12.2.0...v12.3.0) (2026-12-02)
+
+### Features
+
+* **reply:** notify nobody when recipients is empty ([#122](https://github.com/todoist/comms-mcp/issues/122)) ([9556489](https://github.com/todoist/comms-mcp/commit/9556489cc86e0ecac87f7d2c011af0c887120738))
+
 ## [12.2.0](https://github.com/todoist/comms-mcp/compare/v12.1.0...v12.2.0) (2026-12-01)
 
 ### Features
