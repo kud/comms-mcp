@@ -11,9 +11,10 @@ import { getMcpServer } from './mcp-server.js'
 // Fitting the instructions in Claude Code's 4,096-character cap took 749 tokens off, to 13,708.
 // list-conversations' paging and participantIds then added 90, and pointing to the other Todoist
 // apps' MCP servers 82, to 13,880. Saying in reply's recipients that [] notifies nobody, except
-// when closing, added 7, and dropping "specific" from its tool description took 1 off: the fixed
-// cost is 13,886, with the ratchet one token above it.
-const DEFAULT_TOKEN_BUDGET = 13_887
+// when closing, added 7, and dropping "specific" from its tool description took 1 off, to 13,886.
+// list-threads, the only way to see a channel's threads without a search keyword, added 592: the
+// fixed cost is 14,478, with the ratchet one token above it.
+const DEFAULT_TOKEN_BUDGET = 14_479
 
 describeTokenFootprint({
     createServer: () => getMcpServer({ token: 'test-token' }),

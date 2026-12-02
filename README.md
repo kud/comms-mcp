@@ -152,6 +152,7 @@ small number of calls.
 - **loadConversation** — Load a conversation with its messages
 - **searchContent** — Search a workspace for threads, comments, and messages
 - **getMentions** — Threads, comments, and messages mentioning the current user
+- **listThreads** — A channel's threads, or every thread you can see in a workspace, most recently active first, filtered by date
 - **create-channel** / **update-channel** — Create or update workspace channels through MCP
 - **createThread** — Start a new channel thread. Accepts an optional `displayInInbox` boolean (default `false`). When `true`, the thread is unarchived after creation so it appears in the author's Inbox. See also [COMMS_CREATE_THREAD_DISPLAY_IN_INBOX](#environment-variables).
 - **updateObject** / **deleteObject** — Edit or remove a thread, comment, or message

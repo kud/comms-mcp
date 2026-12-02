@@ -151,5 +151,11 @@ describeToolAnnotations({
             destructiveHint: false,
             idempotentHint: true,
         },
+        [ToolNames.LIST_THREADS]: {
+            title: 'Comms: List Threads',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+        },
     },
 })

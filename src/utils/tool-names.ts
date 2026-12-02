@@ -23,4 +23,5 @@ export const ToolNames = {
     GET_GROUPS: 'get-groups',
     LIST_CHANNELS: 'list-channels',
     LIST_CONVERSATIONS: 'list-conversations',
+    LIST_THREADS: 'list-threads',
 } as const

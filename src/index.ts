@@ -11,6 +11,7 @@ import { getUsers } from './tools/get-users.js'
 import { getWorkspaces } from './tools/get-workspaces.js'
 import { listChannels } from './tools/list-channels.js'
 import { listConversations } from './tools/list-conversations.js'
+import { listThreads } from './tools/list-threads.js'
 import { loadConversation } from './tools/load-conversation.js'
 import { loadThread } from './tools/load-thread.js'
 import { markDone } from './tools/mark-done.js'
@@ -45,6 +46,7 @@ const tools = {
     buildLink,
     listChannels,
     listConversations,
+    listThreads,
     getGroups,
     getUsers,
     getWorkspaces,
@@ -77,6 +79,7 @@ export {
     buildLink,
     listChannels,
     listConversations,
+    listThreads,
     getGroups,
     getUsers,
     getWorkspaces,

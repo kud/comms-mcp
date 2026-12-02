@@ -747,6 +747,31 @@ export const ListConversationsOutputSchema = z.object({
     cursor: z.string().optional(),
 })
 
+export const ListThreadsOutputSchema = z.object({
+    type: z.literal('list_threads'),
+    workspaceId: z.number(),
+    channelId: z.string().optional(),
+    threads: z.array(
+        z.object({
+            id: z.string(),
+            title: z.string(),
+            channelId: z.string(),
+            channelName: z.string().optional(),
+            creator: z.number(),
+            creatorName: z.string().optional(),
+            posted: z.string(),
+            lastUpdated: z.string(),
+            commentCount: z.number(),
+            closed: z.boolean(),
+            snippet: z.string().optional(),
+            threadUrl: z.string(),
+        }),
+    ),
+    totalThreads: z.number(),
+    hasMore: z.boolean(),
+    cursor: z.string().optional(),
+})
+
 /**
  * Union of all possible structured outputs for type safety
  */
@@ -776,6 +801,7 @@ export const StructuredOutputSchema = z.union([
     MarkReadOutputSchema,
     ListChannelsOutputSchema,
     ListConversationsOutputSchema,
+    ListThreadsOutputSchema,
 ])
 
 /**
@@ -824,4 +850,5 @@ export type MarkDoneOutput = z.infer<typeof MarkDoneOutputSchema>
 export type MarkReadOutput = z.infer<typeof MarkReadOutputSchema>
 export type ListChannelsOutput = z.infer<typeof ListChannelsOutputSchema>
 export type ListConversationsOutput = z.infer<typeof ListConversationsOutputSchema>
+export type ListThreadsOutput = z.infer<typeof ListThreadsOutputSchema>
 export type StructuredOutput = z.infer<typeof StructuredOutputSchema>
