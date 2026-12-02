@@ -4,7 +4,18 @@ import type { CommsTool } from '../comms-tool.js'
 import { formatAttachmentsLine, normalizeAttachments } from '../utils/attachments.js'
 import { UNKNOWN_USER } from '../utils/constants.js'
 import { resolveUsersWithLog } from '../utils/degrade.js'
-import { LoadConversationOutputSchema, type OutputAttachment } from '../utils/output-schemas.js'
+import {
+    LoadConversationOutputSchema,
+    type OutputAttachment,
+    type OutputReaction,
+} from '../utils/output-schemas.js'
+import {
+    addReactorIds,
+    fetchSessionUserId,
+    formatReactionsLine,
+    normalizeReactions,
+    toOutputReactions,
+} from '../utils/reactions.js'
 import { ToolNames } from '../utils/tool-names.js'
 
 const ArgsSchema = {
@@ -58,6 +69,7 @@ type LoadConversationStructured = {
         attachments?: OutputAttachment[]
         pinnedDate?: string
         pinnedBy?: number
+        reactions: OutputReaction[]
     }>
     totalMessages: number
 }
@@ -65,7 +77,7 @@ type LoadConversationStructured = {
 const loadConversation = {
     name: ToolNames.LOAD_CONVERSATION,
     description:
-        'Load a conversation (direct message) with its metadata and messages. Supports filtering by timestamp and pagination.',
+        "Load a conversation (direct message) with its metadata and messages, including each message's emoji reactions. Supports filtering by timestamp and pagination.",
     parameters: ArgsSchema,
     outputSchema: LoadConversationOutputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
@@ -92,20 +104,31 @@ const loadConversation = {
                   }),
         ])
 
-        // A pinner may have left the chat since, so they're looked up as well.
+        const reactionsByMessage = new Map(
+            messages.map((m) => [m.id, normalizeReactions(m.reactions)]),
+        )
+
+        // A pinner or reactor may have left the chat since, so they're looked up as well.
         const userIds = new Set(conversation.userIds)
         for (const message of messages) {
             if (message.pinnedBy) userIds.add(message.pinnedBy)
+            addReactorIds(reactionsByMessage.get(message.id) ?? [], userIds)
         }
+        const hasReactions = [...reactionsByMessage.values()].some((r) => r.length > 0)
         // A participant that cannot be resolved is dropped rather than failing the
         // whole conversation; the message list matters more than every name.
-        const userInfo = await resolveUsersWithLog(
-            client,
-            ToolNames.LOAD_CONVERSATION,
-            'failed to resolve conversation participant',
-            conversation.workspaceId,
-            Array.from(userIds),
-        )
+        const [userInfo, sessionUserId] = await Promise.all([
+            resolveUsersWithLog(
+                client,
+                ToolNames.LOAD_CONVERSATION,
+                'failed to resolve conversation participant',
+                conversation.workspaceId,
+                Array.from(userIds),
+            ),
+            hasReactions
+                ? fetchSessionUserId(client, ToolNames.LOAD_CONVERSATION)
+                : Promise.resolve(undefined),
+        ])
 
         // Build text content
         const lines: string[] = [
@@ -137,6 +160,16 @@ const loadConversation = {
         const attachmentsByMessage = new Map(
             messages.map((m) => [m.id, normalizeAttachments(m.attachments)]),
         )
+        const outputReactionsByMessage = new Map(
+            messages.map((m) => [
+                m.id,
+                toOutputReactions(
+                    reactionsByMessage.get(m.id) ?? [],
+                    (id) => userInfo.get(id)?.fullName,
+                    sessionUserId,
+                ),
+            ]),
+        )
 
         for (const message of messages) {
             const messageDate = message.posted.toISOString()
@@ -154,6 +187,14 @@ const loadConversation = {
             if (attachmentsLine) {
                 lines.push('')
                 lines.push(attachmentsLine)
+            }
+            const reactionsLine = formatReactionsLine(
+                outputReactionsByMessage.get(message.id) ?? [],
+                sessionUserId,
+            )
+            if (reactionsLine) {
+                lines.push('')
+                lines.push(reactionsLine)
             }
             lines.push('')
         }
@@ -191,6 +232,7 @@ const loadConversation = {
                 attachments: attachmentsByMessage.get(m.id),
                 pinnedDate: m.pinnedDate?.toISOString(),
                 pinnedBy: m.pinnedBy ?? undefined,
+                reactions: outputReactionsByMessage.get(m.id) ?? [],
             })),
             totalMessages: conversation.messageCount ?? 0,
         }

@@ -12,9 +12,11 @@ import { getMcpServer } from './mcp-server.js'
 // list-conversations' paging and participantIds then added 90, and pointing to the other Todoist
 // apps' MCP servers 82, to 13,880. Saying in reply's recipients that [] notifies nobody, except
 // when closing, added 7, and dropping "specific" from its tool description took 1 off, to 13,886.
-// list-threads, the only way to see a channel's threads without a search keyword, added 592: the
-// fixed cost is 14,478, with the ratchet one token above it.
-const DEFAULT_TOKEN_BUDGET = 14_479
+// list-threads, the only way to see a channel's threads without a search keyword, added 592, to
+// 14,478. Returning emoji reactions on load-thread's thread and comments and on load-conversation's
+// messages added 304, three copies of the reaction schema: the fixed cost is
+// 14,782, with the ratchet one token above it.
+const DEFAULT_TOKEN_BUDGET = 14_783
 
 describeTokenFootprint({
     createServer: () => getMcpServer({ token: 'test-token' }),

@@ -4,7 +4,18 @@ import type { CommsTool } from '../comms-tool.js'
 import { formatAttachmentsLine, normalizeAttachments } from '../utils/attachments.js'
 import { UNKNOWN_USER } from '../utils/constants.js'
 import { resolveUsersWithLog } from '../utils/degrade.js'
-import { LoadThreadOutputSchema, type OutputAttachment } from '../utils/output-schemas.js'
+import {
+    LoadThreadOutputSchema,
+    type OutputAttachment,
+    type OutputReaction,
+} from '../utils/output-schemas.js'
+import {
+    addReactorIds,
+    fetchSessionUserId,
+    formatReactionsLine,
+    normalizeReactions,
+    toOutputReactions,
+} from '../utils/reactions.js'
 import { ToolNames } from '../utils/tool-names.js'
 
 const ArgsSchema = {
@@ -56,6 +67,7 @@ type LoadThreadStructured = {
         participantNames?: string[]
         threadUrl: string
         attachments?: OutputAttachment[]
+        reactions: OutputReaction[]
     }
     comments: Array<{
         id: string
@@ -68,6 +80,7 @@ type LoadThreadStructured = {
         attachments?: OutputAttachment[]
         pinnedDate?: string
         pinnedBy?: number
+        reactions: OutputReaction[]
     }>
     totalComments: number
 }
@@ -75,7 +88,7 @@ type LoadThreadStructured = {
 const loadThread = {
     name: ToolNames.LOAD_THREAD,
     description:
-        'Load a thread with its metadata and comments. Supports filtering by timestamp and pagination.',
+        'Load a thread with its metadata and comments, including emoji reactions on the thread and each comment. Supports filtering by timestamp and pagination.',
     parameters: ArgsSchema,
     outputSchema: LoadThreadOutputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
@@ -96,20 +109,29 @@ const loadThread = {
                   }),
         ])
 
+        const threadReactions = normalizeReactions(thread.reactions)
+        const reactionsByComment = new Map(
+            comments.map((c) => [c.id, normalizeReactions(c.reactions)]),
+        )
+
         // Collect all unique user IDs
         const userIds = new Set<number>([thread.creator])
+        addReactorIds(threadReactions, userIds)
         for (const comment of comments) {
             userIds.add(comment.creator)
             if (comment.pinnedBy) userIds.add(comment.pinnedBy)
+            addReactorIds(reactionsByComment.get(comment.id) ?? [], userIds)
         }
         if (includeParticipants && thread.participants) {
             for (const participantId of thread.participants) {
                 userIds.add(participantId)
             }
         }
+        const hasReactions =
+            threadReactions.length > 0 || [...reactionsByComment.values()].some((r) => r.length > 0)
 
         // Fetch channel and all user info in parallel
-        const [channel, users] = await Promise.all([
+        const [channel, users, sessionUserId] = await Promise.all([
             client.channels.getChannel(thread.channelId),
             // IDs that can't be resolved are simply absent from the lookup, so a
             // single inaccessible user doesn't fail the whole thread.
@@ -120,6 +142,9 @@ const loadThread = {
                 thread.workspaceId,
                 Array.from(userIds),
             ),
+            hasReactions
+                ? fetchSessionUserId(client, ToolNames.LOAD_THREAD)
+                : Promise.resolve(undefined),
         ])
 
         const userLookup: Record<number, string> = {}
@@ -153,10 +178,25 @@ const loadThread = {
         const attachmentsByComment = new Map(
             comments.map((c) => [c.id, normalizeAttachments(c.attachments)]),
         )
+        function nameOf(id: number) {
+            return userLookup[id]
+        }
+        const threadOutputReactions = toOutputReactions(threadReactions, nameOf, sessionUserId)
+        const outputReactionsByComment = new Map(
+            comments.map((c) => [
+                c.id,
+                toOutputReactions(reactionsByComment.get(c.id) ?? [], nameOf, sessionUserId),
+            ]),
+        )
 
         const threadAttachmentsLine = formatAttachmentsLine(threadAttachments)
         if (threadAttachmentsLine) {
             lines.push(threadAttachmentsLine)
+            lines.push('')
+        }
+        const threadReactionsLine = formatReactionsLine(threadOutputReactions, sessionUserId)
+        if (threadReactionsLine) {
+            lines.push(threadReactionsLine)
             lines.push('')
         }
 
@@ -182,6 +222,14 @@ const loadThread = {
             if (commentAttachmentsLine) {
                 lines.push('')
                 lines.push(commentAttachmentsLine)
+            }
+            const commentReactionsLine = formatReactionsLine(
+                outputReactionsByComment.get(comment.id) ?? [],
+                sessionUserId,
+            )
+            if (commentReactionsLine) {
+                lines.push('')
+                lines.push(commentReactionsLine)
             }
             lines.push('')
         }
@@ -226,6 +274,7 @@ const loadThread = {
                         threadId: thread.id,
                     }),
                 attachments: threadAttachments,
+                reactions: threadOutputReactions,
             },
             comments: comments.map((c) => ({
                 id: c.id,
@@ -245,6 +294,7 @@ const loadThread = {
                 attachments: attachmentsByComment.get(c.id),
                 pinnedDate: c.pinnedDate?.toISOString(),
                 pinnedBy: c.pinnedBy ?? undefined,
+                reactions: outputReactionsByComment.get(c.id) ?? [],
             })),
             totalComments: thread.commentCount,
         }

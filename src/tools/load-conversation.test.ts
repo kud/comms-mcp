@@ -3,6 +3,7 @@ import { vi } from 'vitest'
 import {
     createMockConversation,
     createMockConversationMessage,
+    createMockUser,
     extractTextContent,
     TEST_IDS,
     usersByIds,
@@ -22,6 +23,9 @@ const mockCommsApi = vi.mocked(
         },
         workspaceUsers: {
             getUsersByIds: vi.fn(),
+        },
+        users: {
+            getSessionUser: vi.fn(),
         },
     } as unknown as CommsApi,
     true,
@@ -282,6 +286,118 @@ describe(`${LOAD_CONVERSATION} tool`, () => {
             expect(text).toContain('**Attachments (1):**')
             expect(text).toContain('report.pdf')
             expect(text).toContain(sampleAttachment.url)
+        })
+    })
+
+    describe('reactions', () => {
+        function loadWithMessages(messages: ReturnType<typeof createMockConversationMessage>[]) {
+            mockCommsApi.conversations.getConversation.mockResolvedValue(
+                createMockConversation({ userIds: [TEST_IDS.USER_1, TEST_IDS.USER_2] }),
+            )
+            mockCommsApi.conversationMessages.getMessages.mockResolvedValue(messages)
+            return loadConversation.execute(
+                { conversationId: TEST_IDS.CONVERSATION_1, limit: 50, includeParticipants: false },
+                mockCommsApi,
+            )
+        }
+
+        it('lists who reacted with each emoji, and whether the session user did', async () => {
+            mockCommsApi.workspaceUsers.getUsersByIds.mockImplementation(
+                usersByIds([
+                    makeUser(TEST_IDS.USER_1, 'Test User 1'),
+                    makeUser(TEST_IDS.USER_2, 'Test User 2'),
+                    makeUser(TEST_IDS.USER_3, 'Former Member'),
+                ]),
+            )
+            mockCommsApi.users.getSessionUser.mockResolvedValue(
+                createMockUser({ id: TEST_IDS.USER_1 }),
+            )
+
+            const result = await loadWithMessages([
+                createMockConversationMessage({
+                    reactions: {
+                        '1️⃣': [TEST_IDS.USER_1, TEST_IDS.USER_2],
+                        '2️⃣': [TEST_IDS.USER_3],
+                    },
+                }),
+            ])
+
+            // A reactor who has since left the conversation is looked up too.
+            expect(mockCommsApi.workspaceUsers.getUsersByIds).toHaveBeenCalledWith({
+                workspaceId: TEST_IDS.WORKSPACE_1,
+                userIds: [TEST_IDS.USER_1, TEST_IDS.USER_2, TEST_IDS.USER_3],
+            })
+            expect(result.structuredContent.messages[0]?.reactions).toEqual([
+                {
+                    emoji: '1️⃣',
+                    count: 2,
+                    users: [
+                        { id: TEST_IDS.USER_1, name: 'Test User 1' },
+                        { id: TEST_IDS.USER_2, name: 'Test User 2' },
+                    ],
+                    reactedByMe: true,
+                },
+                {
+                    emoji: '2️⃣',
+                    count: 1,
+                    users: [{ id: TEST_IDS.USER_3, name: 'Former Member' }],
+                    reactedByMe: false,
+                },
+            ])
+            expect(extractTextContent(result)).toContain(
+                '**Reactions:** 1️⃣ 2 (Test User 1 (you), Test User 2); 2️⃣ 1 (Former Member)',
+            )
+        })
+
+        it('reports no reactions as an empty list, without looking up the session user', async () => {
+            mockCommsApi.workspaceUsers.getUsersByIds.mockImplementation(usersByIds([]))
+
+            const result = await loadWithMessages([
+                createMockConversationMessage({ id: TEST_IDS.MESSAGE_1, reactions: {} }),
+                createMockConversationMessage({ id: TEST_IDS.MESSAGE_2, reactions: null }),
+            ])
+
+            expect(result.structuredContent.messages.map((m) => m.reactions)).toEqual([[], []])
+            expect(extractTextContent(result)).not.toContain('**Reactions:**')
+            expect(mockCommsApi.users.getSessionUser).not.toHaveBeenCalled()
+        })
+
+        it('names a reactor who cannot be resolved as an unknown user', async () => {
+            mockCommsApi.workspaceUsers.getUsersByIds.mockImplementation(usersByIds([]))
+            mockCommsApi.users.getSessionUser.mockResolvedValue(
+                createMockUser({ id: TEST_IDS.USER_1 }),
+            )
+
+            const result = await loadWithMessages([
+                createMockConversationMessage({ reactions: { '👍': [TEST_IDS.USER_3] } }),
+            ])
+
+            expect(result.structuredContent.messages[0]?.reactions).toEqual([
+                { emoji: '👍', count: 1, users: [{ id: TEST_IDS.USER_3 }], reactedByMe: false },
+            ])
+            expect(extractTextContent(result)).toContain('**Reactions:** 👍 1 (Unknown user)')
+        })
+
+        it('still lists reactions when the session user cannot be read', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+            mockCommsApi.workspaceUsers.getUsersByIds.mockImplementation(
+                usersByIds([makeUser(TEST_IDS.USER_1, 'Test User 1')]),
+            )
+            mockCommsApi.users.getSessionUser.mockRejectedValue(new Error('Service unavailable'))
+
+            const result = await loadWithMessages([
+                createMockConversationMessage({ reactions: { '👍': [TEST_IDS.USER_1] } }),
+            ])
+
+            expect(result.structuredContent.messages[0]?.reactions).toEqual([
+                { emoji: '👍', count: 1, users: [{ id: TEST_IDS.USER_1, name: 'Test User 1' }] },
+            ])
+            expect(extractTextContent(result)).toContain('**Reactions:** 👍 1 (Test User 1)\n')
+            expect(consoleError).toHaveBeenCalledWith(
+                `${LOAD_CONVERSATION}: failed to resolve session user`,
+                { error: { name: 'Error', message: 'Service unavailable' } },
+            )
+            consoleError.mockRestore()
         })
     })
 

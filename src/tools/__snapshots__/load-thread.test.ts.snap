@@ -102,3 +102,36 @@ Test thread content
 ## Comments (0)
 "
 `;
+
+exports[`load-thread tool > reactions > lists reactions on the thread and on each comment, marking the session user 1`] = `
+"# Thread: Test Thread
+
+**Thread ID:** thread-id-1
+**Channel:** Test Channel
+**Workspace ID:** 11111
+**Creator:** Test User 1 (22222)
+**Posted:** 2024-01-01T00:00:00.000Z
+**Comments:** 0
+**Archived:** No
+**In Inbox:** Yes
+**Closed:** No
+
+## Content
+
+Test thread content
+
+**Reactions:** 👍 1 (Test User 2)
+
+## Comments (1)
+
+### Comment comment-id-1
+**Creator:** Test User 1 (22222) | **Posted:** 2024-01-01T00:00:00.000Z
+
+Vote: 1️⃣ Thursday, 2️⃣ Friday
+
+**Reactions:** 1️⃣ 2 (Test User 1, Test User 3 (you))
+
+## Participants
+
+Test User 1 (22222)"
+`;

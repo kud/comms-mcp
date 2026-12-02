@@ -77,6 +77,20 @@ const AttachmentSchema = z.looseObject({
 }) satisfies z.ZodType<Attachment>
 
 /**
+ * One emoji reaction on a thread, comment or message: who reacted with it, and
+ * whether the authenticated user did. `reactedByMe` is left out when the session
+ * user could not be read. A list rather than the API's `{ emoji: [userId] }` map,
+ * so that an item with no reactions is sent as `[]`: `removeNullFields` drops an
+ * empty object, which would make "no reactions" look like "not returned".
+ */
+const ReactionSchema = z.object({
+    emoji: z.string(),
+    count: z.number(),
+    users: z.array(z.object({ id: z.number(), name: z.string().optional() })),
+    reactedByMe: z.boolean().optional(),
+})
+
+/**
  * Schema for load-thread tool output
  */
 export const LoadThreadOutputSchema = z.object({
@@ -99,6 +113,7 @@ export const LoadThreadOutputSchema = z.object({
         participantNames: z.array(z.string()).optional(),
         threadUrl: z.string(),
         attachments: z.array(AttachmentSchema).optional(),
+        reactions: z.array(ReactionSchema),
     }),
     comments: z.array(
         z.object({
@@ -112,6 +127,7 @@ export const LoadThreadOutputSchema = z.object({
             attachments: z.array(AttachmentSchema).optional(),
             pinnedDate: z.string().optional(),
             pinnedBy: z.number().optional(),
+            reactions: z.array(ReactionSchema),
         }),
     ),
     totalComments: z.number(),
@@ -143,6 +159,7 @@ export const LoadConversationOutputSchema = z.object({
             attachments: z.array(AttachmentSchema).optional(),
             pinnedDate: z.string().optional(),
             pinnedBy: z.number().optional(),
+            reactions: z.array(ReactionSchema),
         }),
     ),
     totalMessages: z.number(),
@@ -627,6 +644,7 @@ export const MARK_DONE_OPS = ['markRead', 'archive'] as const
 export const MarkDoneOpSchema = z.enum(MARK_DONE_OPS)
 /** An attachment as it appears in structured output: the API's fields, minus its nulls. */
 export type OutputAttachment = z.infer<typeof AttachmentSchema>
+export type OutputReaction = z.infer<typeof ReactionSchema>
 
 export type MarkDoneOp = (typeof MARK_DONE_OPS)[number]
 

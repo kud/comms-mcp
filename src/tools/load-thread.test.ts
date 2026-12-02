@@ -3,6 +3,7 @@ import { vi } from 'vitest'
 import {
     createMockComment,
     createMockThread,
+    createMockUser,
     extractTextContent,
     TEST_IDS,
     usersByIds,
@@ -25,6 +26,9 @@ const mockCommsApi = vi.mocked(
         },
         workspaceUsers: {
             getUsersByIds: vi.fn(),
+        },
+        users: {
+            getSessionUser: vi.fn(),
         },
     } as unknown as CommsApi,
     true,
@@ -395,6 +399,131 @@ describe(`${LOAD_THREAD} tool`, () => {
             expect(structuredContent?.thread.attachments).toBeUndefined()
             expect(structuredContent?.comments[0]?.attachments).toBeUndefined()
             expect(extractTextContent(result)).not.toContain('**Attachments')
+        })
+    })
+
+    describe('reactions', () => {
+        it('lists reactions on the thread and on each comment, marking the session user', async () => {
+            mockCommsApi.threads.getThread.mockResolvedValue(
+                createMockThread({
+                    participants: [TEST_IDS.USER_1],
+                    reactions: { '👍': [TEST_IDS.USER_2] },
+                }),
+            )
+            mockCommsApi.comments.getComments.mockResolvedValue([
+                createMockComment({
+                    content: 'Vote: 1️⃣ Thursday, 2️⃣ Friday',
+                    creator: TEST_IDS.USER_1,
+                    reactions: { '1️⃣': [TEST_IDS.USER_1, TEST_IDS.USER_3] },
+                }),
+            ])
+            mockCommsApi.channels.getChannel.mockResolvedValue(makeChannel())
+            mockCommsApi.workspaceUsers.getUsersByIds.mockImplementation(
+                usersByIds([
+                    makeUser(TEST_IDS.USER_1, 'Test User 1'),
+                    makeUser(TEST_IDS.USER_2, 'Test User 2'),
+                    makeUser(TEST_IDS.USER_3, 'Test User 3'),
+                ]),
+            )
+            mockCommsApi.users.getSessionUser.mockResolvedValue(
+                createMockUser({ id: TEST_IDS.USER_3 }),
+            )
+
+            const result = await loadThread.execute(
+                { threadId: TEST_IDS.THREAD_1, limit: 50, includeParticipants: true },
+                mockCommsApi,
+            )
+
+            // Reactors who neither posted nor follow the thread are looked up too.
+            expect(mockCommsApi.workspaceUsers.getUsersByIds).toHaveBeenCalledWith({
+                workspaceId: TEST_IDS.WORKSPACE_1,
+                userIds: [TEST_IDS.USER_1, TEST_IDS.USER_2, TEST_IDS.USER_3],
+            })
+            const { structuredContent } = result
+            expect(structuredContent.thread.reactions).toEqual([
+                {
+                    emoji: '👍',
+                    count: 1,
+                    users: [{ id: TEST_IDS.USER_2, name: 'Test User 2' }],
+                    reactedByMe: false,
+                },
+            ])
+            expect(structuredContent.comments[0]?.reactions).toEqual([
+                {
+                    emoji: '1️⃣',
+                    count: 2,
+                    users: [
+                        { id: TEST_IDS.USER_1, name: 'Test User 1' },
+                        { id: TEST_IDS.USER_3, name: 'Test User 3' },
+                    ],
+                    reactedByMe: true,
+                },
+            ])
+            expect(extractTextContent(result)).toMatchSnapshot()
+        })
+
+        it('reports no reactions as empty lists, without looking up the session user', async () => {
+            mockCommsApi.threads.getThread.mockResolvedValue(createMockThread({ reactions: null }))
+            mockCommsApi.comments.getComments.mockResolvedValue([
+                createMockComment({ reactions: {} }),
+            ])
+            mockCommsApi.channels.getChannel.mockResolvedValue(makeChannel())
+            mockCommsApi.workspaceUsers.getUsersByIds.mockImplementation(
+                usersByIds([makeUser(TEST_IDS.USER_1, 'Test User 1')]),
+            )
+
+            const result = await loadThread.execute(
+                { threadId: TEST_IDS.THREAD_1, limit: 50, includeParticipants: true },
+                mockCommsApi,
+            )
+
+            expect(result.structuredContent.thread.reactions).toEqual([])
+            expect(result.structuredContent.comments[0]?.reactions).toEqual([])
+            expect(extractTextContent(result)).not.toContain('**Reactions:**')
+            expect(mockCommsApi.users.getSessionUser).not.toHaveBeenCalled()
+        })
+
+        it('leaves out an emoji nobody is left on', async () => {
+            mockCommsApi.threads.getThread.mockResolvedValue(createMockThread())
+            mockCommsApi.comments.getComments.mockResolvedValue([
+                createMockComment({
+                    reactions: {
+                        '👍': [TEST_IDS.USER_1],
+                        '🎉': [],
+                        '👀': [TEST_IDS.USER_2],
+                    },
+                }),
+            ])
+            mockCommsApi.channels.getChannel.mockResolvedValue(makeChannel())
+            mockCommsApi.workspaceUsers.getUsersByIds.mockImplementation(
+                usersByIds([
+                    makeUser(TEST_IDS.USER_1, 'Test User 1'),
+                    makeUser(TEST_IDS.USER_2, 'Test User 2'),
+                ]),
+            )
+            mockCommsApi.users.getSessionUser.mockResolvedValue(
+                createMockUser({ id: TEST_IDS.USER_1 }),
+            )
+
+            const result = await loadThread.execute(
+                { threadId: TEST_IDS.THREAD_1, limit: 50, includeParticipants: false },
+                mockCommsApi,
+            )
+
+            expect(result.structuredContent.comments[0]?.reactions).toEqual([
+                {
+                    emoji: '👍',
+                    count: 1,
+                    users: [{ id: TEST_IDS.USER_1, name: 'Test User 1' }],
+                    reactedByMe: true,
+                },
+                {
+                    emoji: '👀',
+                    count: 1,
+                    users: [{ id: TEST_IDS.USER_2, name: 'Test User 2' }],
+                    reactedByMe: false,
+                },
+            ])
         })
     })
 
