@@ -172,6 +172,7 @@ The server also serves skills over the `io.modelcontextprotocol/skills` extensio
 
 - **catch-up**: gather what is unread and what mentions the user across their workspaces, sort it by what needs them, then reply, mark done or mark read as they agree.
 - **post-a-message**: choose between a thread reply, a new thread, a direct message and a group chat, resolve names to IDs, write mentions, and notify exactly the right people.
+- **find-and-summarise**: recap a channel or workspace over a period with `list-threads`, or find everything said about a topic with `search-content`, then summarise what was decided and what is still open, linking each thread.
 
 They live in `src/skills/`, one file per skill, and `src/skills/skills.ts` lists them. Serving them comes from `@todoist/mcp-core/skills`, which needs `@modelcontextprotocol/server` 2.4 or later. Only some clients load skills, so routing and safety rules stay in the `instructions` and the tool descriptions, which must never route to a skill. In a skill, bold is reserved for tool names (`**fetch-inbox**`). `src/skills/skills.test.ts` runs mcp-core's `describeServedSkills`, which checks that the server serves exactly these skills, that every tool a skill names in bold exists, and that the instructions don't mention skills.
 

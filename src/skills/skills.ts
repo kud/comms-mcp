@@ -1,5 +1,6 @@
 import { createSkillsRegistrar, type McpSkill } from '@todoist/mcp-core/skills'
 import { catchUp } from './catch-up.js'
+import { findAndSummarise } from './find-and-summarise.js'
 import { postAMessage } from './post-a-message.js'
 
 /**
@@ -8,7 +9,7 @@ import { postAMessage } from './post-a-message.js'
  * some clients load skills, so routing and safety rules stay in the instructions and the tool
  * descriptions.
  */
-export const registeredSkills: readonly McpSkill[] = [catchUp, postAMessage]
+export const registeredSkills: readonly McpSkill[] = [catchUp, postAMessage, findAndSummarise]
 
 /**
  * Serves the skills on a server, before it connects. The skills change only with a release, so a
