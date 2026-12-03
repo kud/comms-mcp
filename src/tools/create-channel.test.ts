@@ -73,6 +73,27 @@ describe(`${CREATE_CHANNEL} tool`, () => {
         })
     })
 
+    it('should pass color and icon through and return them', async () => {
+        mockCommsApi.channels.createChannel.mockResolvedValue(
+            createMockChannel({ name: 'Design', color: 9, icon: 3 }),
+        )
+
+        const result = await createChannel.execute(
+            { workspaceId: TEST_IDS.WORKSPACE_1, name: 'Design', color: 9, icon: 3 },
+            mockCommsApi,
+        )
+
+        expect(mockCommsApi.channels.createChannel).toHaveBeenCalledWith({
+            workspaceId: TEST_IDS.WORKSPACE_1,
+            name: 'Design',
+            color: 9,
+            icon: 3,
+        })
+        const structuredContent = extractStructuredContent(result)
+        expect(structuredContent).toHaveProperty('color', 9)
+        expect(structuredContent).toHaveProperty('icon', 3)
+    })
+
     it('should create a channel with only required fields', async () => {
         mockCommsApi.channels.createChannel.mockResolvedValue(
             createMockChannel({

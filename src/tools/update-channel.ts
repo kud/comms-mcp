@@ -2,13 +2,20 @@ import { z } from 'zod'
 import type { CommsTool } from '../comms-tool.js'
 import { type UpdateChannelOutput, UpdateChannelOutputSchema } from '../utils/output-schemas.js'
 import { ToolNames } from '../utils/tool-names.js'
-import { getChannelMutationData, getChannelMutationText } from './channel-output.js'
+import {
+    ChannelColorSchema,
+    ChannelIconSchema,
+    getChannelMutationData,
+    getChannelMutationText,
+} from './channel-output.js'
 
 type PartialUpdateChannelArgs = {
     id: string
     name?: string
     description?: string | null
     public?: boolean
+    color?: number
+    icon?: number
 }
 
 const ArgsSchema = {
@@ -20,20 +27,34 @@ const ArgsSchema = {
         .optional()
         .describe('Optional new channel description. Pass null to clear the description.'),
     public: z.boolean().optional().describe('Optional visibility update for the channel.'),
+    color: ChannelColorSchema.optional().describe(
+        'Optional color index, as list-channels returns it.',
+    ),
+    icon: ChannelIconSchema.optional().describe(
+        'Optional icon index, as list-channels returns it.',
+    ),
 }
 
 const updateChannel = {
     name: ToolNames.UPDATE_CHANNEL,
     description:
-        'Update a workspace channel. Pass channelId and at least one of name, description, or public. Pass description: null to clear the description.',
+        'Update a workspace channel. Pass channelId and at least one of name, description, public, color, or icon. Pass description: null to clear the description.',
     parameters: ArgsSchema,
     outputSchema: UpdateChannelOutputSchema.shape,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     async execute(args, client) {
-        const { channelId, name, description, public: isPublic } = args
+        const { channelId, name, description, public: isPublic, color, icon } = args
 
-        if (name === undefined && description === undefined && isPublic === undefined) {
-            throw new Error('At least one of `name`, `description`, or `public` must be provided.')
+        if (
+            name === undefined &&
+            description === undefined &&
+            isPublic === undefined &&
+            color === undefined &&
+            icon === undefined
+        ) {
+            throw new Error(
+                'At least one of `name`, `description`, `public`, `color`, or `icon` must be provided.',
+            )
         }
 
         const updateArgs: PartialUpdateChannelArgs = {
@@ -41,6 +62,8 @@ const updateChannel = {
             ...(name !== undefined ? { name } : {}),
             ...(description !== undefined ? { description } : {}),
             ...(isPublic !== undefined ? { public: isPublic } : {}),
+            ...(color !== undefined ? { color } : {}),
+            ...(icon !== undefined ? { icon } : {}),
         }
 
         // The endpoint supports partial updates, but the SDK type currently requires `name`.

@@ -195,8 +195,10 @@ describe(`${LIST_CHANNELS} tool`, () => {
             expect(structuredContent.channels[0].archived).toBe(true)
         })
 
-        it('should include color when present', async () => {
-            mockCommsApi.channels.getChannels.mockResolvedValue([createMockChannel({ color: 5 })])
+        it('should include color and icon when present', async () => {
+            mockCommsApi.channels.getChannels.mockResolvedValue([
+                createMockChannel({ color: 5, icon: 12 }),
+            ])
             mockCommsApi.workspaceUsers.getUsersByIds.mockImplementation(
                 usersByIds([{ id: TEST_IDS.USER_1, fullName: 'Alice' }]),
             )
@@ -208,9 +210,10 @@ describe(`${LIST_CHANNELS} tool`, () => {
 
             const structuredContent = extractStructuredContent(result)
             expect(structuredContent.channels[0]).toHaveProperty('color', 5)
+            expect(structuredContent.channels[0]).toHaveProperty('icon', 12)
         })
 
-        it('should omit color when not present', async () => {
+        it('should omit color and icon when not present', async () => {
             mockCommsApi.channels.getChannels.mockResolvedValue([createMockChannel()])
             mockCommsApi.workspaceUsers.getUsersByIds.mockImplementation(
                 usersByIds([{ id: TEST_IDS.USER_1, fullName: 'Alice' }]),
@@ -223,6 +226,7 @@ describe(`${LIST_CHANNELS} tool`, () => {
 
             const structuredContent = extractStructuredContent(result)
             expect(structuredContent.channels[0]).not.toHaveProperty('color')
+            expect(structuredContent.channels[0]).not.toHaveProperty('icon')
         })
     })
 

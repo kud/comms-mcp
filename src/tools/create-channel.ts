@@ -2,7 +2,12 @@ import { z } from 'zod'
 import type { CommsTool } from '../comms-tool.js'
 import { type CreateChannelOutput, CreateChannelOutputSchema } from '../utils/output-schemas.js'
 import { ToolNames } from '../utils/tool-names.js'
-import { getChannelMutationData, getChannelMutationText } from './channel-output.js'
+import {
+    ChannelColorSchema,
+    ChannelIconSchema,
+    getChannelMutationData,
+    getChannelMutationText,
+} from './channel-output.js'
 
 const ArgsSchema = {
     workspaceId: z.number().describe('The workspace ID where the channel should be created.'),
@@ -16,17 +21,23 @@ const ArgsSchema = {
         .array(z.number())
         .optional()
         .describe('Optional numeric user IDs to add to the channel when it is created.'),
+    color: ChannelColorSchema.optional().describe(
+        'Optional color index, as list-channels returns it.',
+    ),
+    icon: ChannelIconSchema.optional().describe(
+        'Optional icon index, as list-channels returns it.',
+    ),
 }
 
 const createChannel = {
     name: ToolNames.CREATE_CHANNEL,
     description:
-        'Create a channel in a workspace. Requires a workspace ID and channel name. Optionally set description, visibility, and initial user IDs.',
+        'Create a channel in a workspace. Requires a workspace ID and channel name. Optionally set description, visibility, color, icon, and initial user IDs.',
     parameters: ArgsSchema,
     outputSchema: CreateChannelOutputSchema.shape,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     async execute(args, client) {
-        const { workspaceId, name, description, public: isPublic, userIds } = args
+        const { workspaceId, name, description, public: isPublic, userIds, color, icon } = args
 
         const channel = await client.channels.createChannel({
             workspaceId,
@@ -34,6 +45,8 @@ const createChannel = {
             ...(description !== undefined ? { description } : {}),
             ...(isPublic !== undefined ? { public: isPublic } : {}),
             ...(userIds !== undefined ? { userIds } : {}),
+            ...(color !== undefined ? { color } : {}),
+            ...(icon !== undefined ? { icon } : {}),
         })
 
         const structuredContent: CreateChannelOutput = {

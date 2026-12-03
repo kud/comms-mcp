@@ -1,12 +1,18 @@
 import type { Channel } from '@todoist/comms-sdk'
+import { z } from 'zod'
 import type { ChannelOutputFields } from '../utils/output-schemas.js'
 import { getChannelUrl } from '../utils/url-helpers.js'
+
+/** Channel color: an index into the app's palette, as list-channels returns it. */
+const ChannelColorSchema = z.number().int().min(0)
+
+/** Channel icon: an index into the app's icon set, as list-channels returns it. */
+const ChannelIconSchema = z.number().int().min(0)
 
 type ChannelListData = ChannelOutputFields & {
     id: string
     creatorId: number
     creatorName?: string
-    color?: number
 }
 
 type ChannelMutationData = ChannelOutputFields & {
@@ -24,6 +30,8 @@ function getChannelOutputFields(channel: Channel): ChannelOutputFields {
         archived: channel.archived,
         created: channel.created.toISOString(),
         channelUrl: channel.url ?? getChannelUrl(channel.workspaceId, channel.id),
+        ...(channel.color != null ? { color: channel.color } : {}),
+        ...(channel.icon != null ? { icon: channel.icon } : {}),
     }
 }
 
@@ -63,11 +71,12 @@ function getChannelListData(channel: Channel, creatorName?: string): ChannelList
         ...getChannelOutputFields(channel),
         creatorId: channel.creator,
         ...(creatorName ? { creatorName } : {}),
-        ...(channel.color != null ? { color: channel.color } : {}),
     }
 }
 
 export {
+    ChannelColorSchema,
+    ChannelIconSchema,
     getChannelListData,
     getChannelMutationData,
     getChannelMutationText,

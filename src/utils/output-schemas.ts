@@ -405,6 +405,8 @@ export const ChannelOutputFieldsSchema = z.object({
     archived: z.boolean(),
     created: z.string(),
     channelUrl: z.string(),
+    color: z.number().optional(),
+    icon: z.number().optional(),
 })
 
 export const CreateChannelOutputSchema = ChannelOutputFieldsSchema.extend({
@@ -733,7 +735,6 @@ export const ListChannelsOutputSchema = z.object({
             id: z.string(),
             creatorId: z.number(),
             creatorName: z.string().optional(),
-            color: z.number().optional(),
         }),
     ),
     totalChannels: z.number(),

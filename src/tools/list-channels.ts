@@ -115,7 +115,7 @@ async function generateChannelsList(
 const listChannels = {
     name: ToolNames.LIST_CHANNELS,
     description:
-        'List channels in a workspace. By default returns only active channels; set includeArchived to true to also include archived channels. Returns channel IDs, names, descriptions, visibility (public/private), archive status, creators, creation dates, URLs, and colors.',
+        'List channels in a workspace. By default returns only active channels; set includeArchived to true to also include archived channels. Returns channel IDs, names, descriptions, visibility (public/private), archive status, creators, creation dates, URLs, colors, and icons.',
     parameters: ArgsSchema,
     outputSchema: ListChannelsOutputSchema.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },

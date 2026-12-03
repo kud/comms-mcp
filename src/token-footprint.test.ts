@@ -14,9 +14,10 @@ import { getMcpServer } from './mcp-server.js'
 // when closing, added 7, and dropping "specific" from its tool description took 1 off, to 13,886.
 // list-threads, the only way to see a channel's threads without a search keyword, added 592, to
 // 14,478. Returning emoji reactions on load-thread's thread and comments and on load-conversation's
-// messages added 304, three copies of the reaction schema: the fixed cost is
-// 14,782, with the ratchet one token above it.
-const DEFAULT_TOKEN_BUDGET = 14_783
+// messages added 304, three copies of the reaction schema, to 14,782. Letting create-channel and
+// update-channel set a channel's color and icon, and returning both on every channel result,
+// added 172: the fixed cost is 14,954, with the ratchet one token above it.
+const DEFAULT_TOKEN_BUDGET = 14_955
 
 describeTokenFootprint({
     createServer: () => getMcpServer({ token: 'test-token' }),
